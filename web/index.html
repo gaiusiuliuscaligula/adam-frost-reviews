@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f6">
+  <title>Отзывы о пуховиках · Adam Frost</title>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script defer src="/assets/site.js"></script>
+</head>
+<body>
+  <header><div class="brand">ADAM FROST</div><span class="brand-division">Аналитика отзывов</span>
+    <form class="sign-out" action="/logout" method="post"><span id="read-only" hidden>Только чтение</span><button type="submit">Выйти</button></form>
+  </header>
+  <main>
+    <div class="mast"><h1>Отзывы о пуховиках</h1><div id="fresh" class="fresh" role="status">Загрузка данных…</div></div>
+    <nav aria-label="Разделы">
+      <button data-tab="summary" aria-current="page">Сводка</button><button data-tab="trend">Динамика</button><button data-tab="reply">Автоответы</button>
+    </nav>
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <section id="filters" class="filters" aria-label="Фильтры аналитики">
+      <div class="filter-pair"><label>С даты<input type="date" id="start"></label><label>По дату<input type="date" id="end"></label></div>
+      <details id="model-filter" class="picker"><summary>Модели <b id="model-count">…</b></summary><div class="options" id="model-options"></div></details>
+      <details id="tag-filter" class="picker"><summary>Теги <b id="tag-count">…</b></summary><div class="options" id="tag-options"></div></details>
+    </section>
+    <div id="processing" class="processing" hidden>
+      <progress id="processing-bar" max="1" value="0" aria-label="Обработка отзывов для ИИ-разметки"></progress>
+      <span id="processing-count"></span>
+      <span class="muted">Включая отзывы без текста, учтённые автоматически.</span>
+    </div>
+    <section id="summary" class="page">
+      <div class="stats">
+        <div><span>Все отзывы</span><strong id="stat-total">—</strong></div>
+        <div><span>Размеченные отзывы</span><strong id="stat-tagged">—</strong></div>
+        <div><span>Охват разметки</span><strong id="stat-coverage">—</strong></div>
+      </div>
+      <div class="section-heading export-heading">
+        <div><h2>За что хвалят и критикуют</h2><p>Доля тега среди размеченных отзывов каждой модели.</p></div>
+        <button id="download-summary" class="secondary" disabled>Скачать CSV</button>
+      </div>
+      <div id="model-cards"></div>
+    </section>
+    <section id="trend" class="page" hidden>
+      <div class="section-heading"><h2>Динамика по неделям</h2><p>Доля тега среди размеченных отзывов модели за неделю.</p></div>
+      <div class="chart-card">
+        <div class="chart-tools">
+          <div class="toggle" aria-label="Режим графика"><button data-mode="models" aria-pressed="true">Сравнить модели</button><button data-mode="tags" aria-pressed="false">Сравнить теги</button></div>
+          <label id="anchor-label"><span>Тег</span><select id="anchor"></select></label>
+        </div>
+        <p id="chart-empty" class="empty" hidden></p>
+        <div id="plot-wrap"><canvas id="plot" tabindex="0" aria-label="Недельная динамика. Стрелки вправо и влево выбирают неделю. Точные данные доступны в таблице ниже."></canvas></div>
+        <div id="chart-tip" role="status" hidden></div>
+        <div id="legend" class="legend"></div>
+        <details id="chart-details"><summary>Показать числа по неделям</summary><div class="table-scroll" id="chart-table"></div></details>
+      </div>
+    </section>
+    <section id="reply" class="page" hidden>
+      <div class="section-heading"><h2>Черновики ответов</h2><p id="reply-hint">Отзывы без ответа в Wildberries.</p></div>
+      <div class="reply-tools"><label>Модель<select id="reply-model"><option value="">Все модели</option></select></label><button id="queue-reload" class="secondary">Обновить очередь</button></div>
+      <div class="reply-grid">
+        <div class="panel"><div class="panel-heading">Отзывы без ответа</div><div id="queue"></div><div id="paging"><button id="prev" class="text-btn">← Назад</button><span id="queue-page"></span><button id="next" class="text-btn">Дальше →</button></div></div>
+        <div class="panel" id="reply-detail"><p class="empty">Выберите отзыв.</p></div>
+      </div>
+      <p id="reply-status" class="muted" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

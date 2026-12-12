@@ -1,0 +1,13 @@
+.local/
+.env
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.pass
+*.pem
+*.key
+*.dump
+*.env
+ops/owner_*.py
+ops/connect-vps.ps1
+ops/open-services.*

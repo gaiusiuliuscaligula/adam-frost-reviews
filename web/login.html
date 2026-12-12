@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f6">
+  <title>Вход · Adam Frost</title>
+  <link rel="stylesheet" href="/assets/login.css">
+</head>
+<body>
+  <header><span class="brand">ADAM FROST</span><span class="division">Аналитика отзывов</span></header>
+  <main>
+    <h1>Вход в аналитику</h1>
+    <form method="post" action="/login">
+      <!--login-error-->
+      <label for="username">Логин</label>
+      <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      <label for="password">Пароль</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Войти</button>
+    </form>
+  </main>
+</body>
+</html>
