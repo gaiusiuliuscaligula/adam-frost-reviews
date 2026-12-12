@@ -35,8 +35,8 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
     box.style.left=Math.max(10,Math.min(w-box.offsetWidth-10,r.left))+"px";
     box.style.top=Math.max(10,Math.min(h-box.offsetHeight-10,r.bottom+7))+"px";
   }
-  function show(k,label){
-    anchor=$(k+"-filter");
+  function show(button,label){
+    anchor=button;
     anchor.setAttribute("aria-expanded","true");
     box.setAttribute("aria-label",label);
     box.showModal();
@@ -92,9 +92,9 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
       if(isModel)$("catalog-q").value="";
       box.close();redraw();
     };
-    render();show(k,isModel?"Выберите модели":"Выберите теги");input.focus();
+    render();show($(k+"-filter"),isModel?"Выберите модели":"Выберите теги");input.focus();
   }
-  function dates(){
+  function dates(button,from,to,apply,allowAll=false){
     const data=state.data;
     const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"}).format(new Date());
     const d=stamp(today), y=d.getUTCFullYear(), m=d.getUTCMonth();
@@ -104,10 +104,11 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
     const presets=[["Сегодня",today,today],["7 дней",last(7),today],["30 дней",last(30),today],
       ["Этот месяц",month(0),today],["Прошлый месяц",month(-1),month(0,0)],
       ["3 месяца",month(-3,Math.min(d.getUTCDate(),stamp(month(-2,0)).getUTCDate())),today],
-      ["Весь период",first,today]];
+      [allowAll?"Все даты":"Весь период",first,today]];
     const serial=s=>stamp(s).getUTCFullYear()*12+stamp(s).getUTCMonth();
     const dual=()=>window.innerWidth>775;
-    let start=data.start,end=data.end,cursor=serial(end)-(dual()?1:0),hover="";
+    let unbounded=allowAll&&!from&&!to;
+    let start=from||first,end=to||today,cursor=serial(end)-(dual()?1:0),hover="";
     box.className="af-date";
     box.innerHTML=`<div class="af-calendar"><div class="af-presets">${presets.map(([label],i)=>`<button data-span="${i}">${label}</button>`).join("")}</div>
       <div class="af-months" id="af-months"></div></div>${footer}`;
@@ -139,10 +140,11 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
         el.setAttribute("aria-pressed",String(s===start||s===end));
       });
       $("af-set").disabled=!end;
-      $("af-sel").textContent=end?range(start,end):fmt(start)+" — выберите конец";
+      $("af-sel").textContent=unbounded?"Все даты":end?range(start,end):fmt(start)+" — выберите конец";
       box.querySelectorAll("[data-span]").forEach(el=>{
         const [,a,b]=presets[el.dataset.span];
-        el.setAttribute("aria-pressed",String(start===a&&end===b));
+        const all=allowAll&&Number(el.dataset.span)===presets.length-1;
+        el.setAttribute("aria-pressed",String(all===unbounded&&start===a&&end===b));
       });
     }
     function draw(){
@@ -162,6 +164,7 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
       const b=e.target.closest("button");
       if(!b)return;
       if(b.dataset.step){cursor+=+b.dataset.step;draw();return}
+      unbounded=false;
       if(end){start=b.dataset.day;end="";hover=""}
       else {end=b.dataset.day;if(end<start)[start,end]=[end,start]}
       paint();
@@ -169,13 +172,29 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
     box.querySelector(".af-presets").onclick=e=>{
       if(!e.target.hasAttribute("data-span"))return;
       [,start,end]=presets[e.target.dataset.span];
+      unbounded=allowAll&&Number(e.target.dataset.span)===presets.length-1;
       cursor=serial(end)-(dual()?1:0);draw();
     };
     $("af-cancel").onclick=()=>box.close();
-    $("af-set").onclick=()=>{if(end){box.close();load({start,end})}};
-    draw();show("date","Выбор диапазона дат");
+    $("af-set").onclick=()=>{if(end){box.close();apply(unbounded?"":start,unbounded?"":end)}};
+    draw();show(button,"Выбор диапазона дат");
   }
-  $("date-filter").onclick=dates;
+  $("date-filter").onclick=()=>dates($("date-filter"),state.data.start,state.data.end,(start,end)=>load({start,end}));
+  window.replyCalendar=(button,onApply)=>{
+    let from="",to="";
+    button.setAttribute("aria-haspopup","dialog");
+    button.setAttribute("aria-expanded","false");
+    button.innerHTML=ico("calendar")+"<span></span>"+ico("down");
+    button.onclick=()=>dates(button,from,to,onApply,true);
+    function sync(start="",end=""){
+      from=start;to=end;
+      button.title=from&&to?range(from,to):"Все даты";
+      button.querySelector("span").textContent=button.title;
+      button.classList.toggle("rpl-filtered",!!from);
+    }
+    sync();
+    return {sync};
+  };
   $("model-filter").onclick=()=>pick("model");
   $("tag-filter").onclick=()=>pick("tag");
   $("reset").onclick=()=>load(null,true);

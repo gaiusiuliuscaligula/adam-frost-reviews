@@ -29,7 +29,7 @@
 #reply .rpl-btn:hover:not(:disabled) {background:var(--rpl-tint);border-color:#cbd5e1}
 #reply .rpl-btn.rpl-primary {color:white;background:var(--rpl-accent);border-color:var(--rpl-accent);box-shadow:0 2px 4px #4f46e516}
 #reply .rpl-btn.rpl-primary:hover:not(:disabled) {background:#4338ca;border-color:#4338ca}
-#reply .rpl-btn.rpl-settings-open {margin-left:auto;color:#4338ca;background:#fff;border-color:#cdd2ff}
+#reply .rpl-btn.rpl-settings-open {color:#4338ca;background:#fff;border-color:#cdd2ff}
 #reply .rpl-btn.rpl-settings-open:hover:not(:disabled),#reply .rpl-btn.rpl-filtered {border-color:#b9c1ff;background:var(--rpl-pale);color:#4338ca}
 #reply .rpl-btn.rpl-icon-btn {padding:0;min-height:32px;width:32px;flex:none;border-radius:8px;color:#53647d}
 #reply .rpl-link {padding:0;min-height:28px;color:var(--rpl-accent)}
@@ -45,9 +45,23 @@
 #reply .rpl-empty .rpl-icon {width:28px;height:28px;opacity:.7}
 
 /* Queue filters */
-#reply .rpl-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:20px}
+#reply .rpl-toolbar {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);margin-bottom:20px}
+#reply .rpl-main-filters,#reply .rpl-secondary-filters,#reply #rpl-extra {display:flex;align-items:center;gap:10px;min-width:0}
+#reply #rpl-scopes {display:flex;align-items:stretch;gap:3px;padding:3px;border:1px solid #e0e5ee;border-radius:11px;background:#e9edf5}
+#reply #rpl-scopes button {flex:auto;white-space:nowrap;min-height:32px;padding:0 14px;font-size:13px;font-weight:550;color:#52617b;border-radius:8px}
+#reply #rpl-scopes button:hover {background:#f4f6fb}
+#reply #rpl-scopes [aria-pressed=true] {background:#fff;color:#4338ca;box-shadow:0 1px 5px #15223a17}
+#reply #rpl-reset {padding:0 4px}
+#reply .rpl-filter-sort {margin-left:auto}
+#reply .rpl-filter-sort .rpl-icon:first-child {width:17px}
+#reply #rpl-expand {display:none}
+#reply .rpl-calendar {position:relative;min-width:0}
+#reply #rpl-calendar svg {width:16px;height:16px;flex:none;color:var(--rpl-muted)}
+#reply #rpl-calendar span {max-width:225px}
+#reply #rpl-calendar[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+#reply #rpl-match-hint {color:#53617b;font-size:13px}
 #reply .rpl-search {display:flex;align-items:center;min-width:0;gap:9px;min-height:40px;padding:0 12px;border:1px solid #dde3ed;border-radius:10px;background:#fff}
-#reply .rpl-toolbar>.rpl-search {flex:1 0 245px;max-width:370px}
+#reply .rpl-secondary-filters>.rpl-search {flex:1 0 185px}
 #reply .rpl-search .rpl-icon {color:#7d899e}
 #reply .rpl-search input[type=search] {min-width:0;flex:1;width:100%;height:36px;box-shadow:none;outline:none;font-size:13px}
 #reply :is(input,textarea)::placeholder {color:#768398;opacity:1}
@@ -55,11 +69,11 @@
 #reply #rpl-form :is(textarea,input[type=text],input[type=number]):focus {
   outline:none;border-color:#818cf8;box-shadow:0 0 0 3px #4f46e513;
 }
-#reply .rpl-filter {position:relative;flex:0 0 auto;min-width:0}
+#reply .rpl-filter {position:relative;flex:0 1 auto;min-width:0}
 #reply .rpl-toggle {width:100%;justify-content:space-between;padding-right:10px}
-#reply .rpl-toggle span {max-width:175px;overflow:hidden;text-overflow:ellipsis}
+#reply .rpl-toggle span {min-width:0;max-width:185px;overflow:hidden;text-overflow:ellipsis}
 #reply .rpl-toggle .rpl-icon {width:15px;color:var(--rpl-muted)}
-#reply .rpl-toggle[aria-expanded=true] .rpl-icon {transform:rotate(180deg)}
+#reply .rpl-toggle[aria-expanded=true] .rpl-icon:last-child {transform:rotate(180deg)}
 #reply .rpl-picker {
   position:absolute;z-index:30;top:calc(100% + 7px);left:0;
   width:248px;padding:8px;background:#fff;border:1px solid var(--rpl-line);border-radius:13px;
@@ -72,14 +86,12 @@
 #reply .rpl-options button:hover {background:var(--rpl-tint)}
 #reply .rpl-options [aria-pressed=true] {background:var(--rpl-pale);color:#4338ca;font-weight:600}
 #reply .rpl-options .rpl-note {padding:8px}
-#reply .rpl-checkbox {display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:500;color:#41516a;min-height:38px;padding:0 4px}
-#reply .rpl-checkbox input {width:16px;height:16px;accent-color:var(--rpl-accent);cursor:pointer}
 
 /* Review list */
 #reply .rpl-layout {display:grid;grid-template-columns:minmax(320px,35%) minmax(0,1fr);align-items:start;gap:20px}
 #reply .rpl-panel {min-width:0;border:1px solid var(--rpl-line);background:#fff;border-radius:16px;box-shadow:0 2px 4px #16264003;overflow:hidden}
 #reply .rpl-layout[aria-busy=true] {opacity:.7}
-#reply .rpl-sidebar {display:flex;flex-direction:column;max-height:max(525px,calc(100dvh - 248px))}
+#reply .rpl-sidebar {display:flex;flex-direction:column;max-height:max(490px,calc(100dvh - 300px))}
 #reply .rpl-list-header,#reply .rpl-paging {display:flex;align-items:center;gap:8px;padding:14px 18px}
 #reply .rpl-list-header {border-bottom:1px solid var(--rpl-line)}
 #reply .rpl-list-header h2 {font-size:16px}
@@ -93,6 +105,11 @@
 #reply .rpl-row[aria-pressed=true] {box-shadow:inset 3px 0 0 var(--rpl-accent);background:#f1f3ff}
 #reply .rpl-row-title,#reply .rpl-row-meta {display:flex;gap:12px;width:100%;align-items:center;justify-content:space-between}
 #reply .rpl-row-title strong {font-size:14px;font-weight:650;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;letter-spacing:-.015em}
+#reply .rpl-attachments,#reply .rpl-media,#reply .rpl-media span {display:inline-flex;align-items:center;gap:6px}
+#reply .rpl-attachments {margin-left:auto;color:var(--rpl-muted)}
+#reply .rpl-attachments .rpl-icon,#reply .rpl-media .rpl-icon {width:15px;height:15px}
+#reply .rpl-media {margin-top:12px}
+#reply .rpl-media span {padding:4px 9px;border-radius:7px;color:#52617b;background:#eff2f7;font-size:12px;font-weight:550}
 #reply .rpl-rating {flex:none;display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:650}
 #reply .rpl-rating .rpl-icon,#reply .rpl-stars .rpl-filled {color:#f3aa25}
 #reply .rpl-rating .rpl-icon,#reply .rpl-stars .rpl-icon {width:15px;height:15px;fill:currentColor;stroke-width:1.2}
@@ -103,6 +120,8 @@
 #reply .rpl-new {color:#5a6880}
 #reply .rpl-draft {color:#0d8265}
 #reply .rpl-review.rpl-status {color:#ac5c10}
+#reply .rpl-answered {color:#168064}
+#reply .rpl-rejected {color:#c43349}
 #reply .rpl-paging {border-top:1px solid var(--rpl-line);padding:12px 18px}
 #reply #rpl-page {margin-right:auto;font-size:13px;font-variant-numeric:tabular-nums}
 
@@ -125,11 +144,21 @@
 #reply .rpl-field h3 {font-family:inherit;font-size:12px;line-height:1.6;font-weight:550;letter-spacing:0;color:var(--rpl-muted);margin-bottom:4px}
 #reply .rpl-field p {font-size:15px;line-height:1.65;white-space:pre-line;overflow-wrap:anywhere}
 #reply .rpl-editor-title {align-items:baseline;flex-wrap:wrap;gap:4px 16px;margin-bottom:14px}
+#reply .rpl-answer-text,#reply .rpl-local-draft p {font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+#reply .rpl-answer-text {padding:15px 17px;border-radius:12px;background:var(--rpl-tint)}
+#reply .rpl-comparison {display:flex;align-items:center;gap:7px;margin:14px 0 4px;color:#44536a;font-size:13px;font-weight:550}
+#reply .rpl-local-draft {margin-top:18px;padding-top:15px;border-top:1px solid var(--rpl-line)}
+#reply .rpl-local-draft summary {cursor:pointer;font-size:13px;font-weight:550;color:#4338ca}
+#reply .rpl-local-draft p {margin:10px 0 5px}
 #reply .rpl-input-box {border:1px solid #d9e0ec;border-radius:12px;overflow:hidden}
 #reply #rpl-body {display:block;width:100%;min-height:126px;resize:vertical;line-height:1.65;font-size:14px;padding:14px 16px 4px;outline:none;box-shadow:none}
 #reply .rpl-input-box:has(textarea:read-only) {background:var(--rpl-tint);border-color:#e9edf4}
 #reply .rpl-counter {display:flex;justify-content:flex-end;line-height:1.25;color:var(--rpl-muted);font-size:11.5px;font-variant-numeric:tabular-nums}
-#reply .rpl-input-box .rpl-counter {padding:5px 14px 10px}
+#reply .rpl-input-box .rpl-counter {padding:5px 14px 10px;align-items:center;gap:8px;flex-wrap:wrap}
+#reply #rpl-state {margin-right:auto}
+#reply #rpl-example {gap:6px;font-size:13px;min-height:25px}
+#reply #rpl-example[aria-pressed=true] .rpl-icon {fill:currentColor}
+#reply .rpl-answer-card #rpl-example {margin-top:12px}
 #reply .rpl-actions,#reply .rpl-settings-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
 #reply #rpl-copy {margin-left:auto}
 #reply .rpl-disclaimer {margin-top:14px}
@@ -145,14 +174,19 @@ html:has(#rpl-dialog[open]) {overflow:hidden}
 #reply #rpl-dialog[open] {display:flex;flex-direction:column;animation:rpl-slide .2s ease-out}
 #rpl-dialog::backdrop {background:#17243e6e}
 @keyframes rpl-slide {from {transform:translateX(32px);opacity:.65} to {transform:translateX(0);opacity:1}}
-#reply .rpl-dialog-title {align-items:center;border-bottom:1px solid var(--rpl-line);padding:24px 28px}
+#reply .rpl-dialog-title {align-items:center;flex:none;border-bottom:1px solid var(--rpl-line);padding:24px 28px}
 #reply .rpl-dialog-title h2 {font-size:21px}
 #reply .rpl-dialog-title .rpl-note {margin-top:4px;font-size:13px}
 #reply #rpl-settings-body,#reply #rpl-form {display:flex;flex-direction:column;flex:1;min-height:0}
+#reply .rpl-setting-tabs {display:flex;align-items:center;justify-content:space-between;flex:none;border-bottom:1px solid var(--rpl-line);padding:0 28px;gap:16px}
+#reply .rpl-setting-tabs button {display:inline-flex;align-items:center;justify-content:center;gap:7px;color:var(--rpl-muted);font-size:14px;font-weight:570;min-height:48px;border-bottom:2px solid transparent}
+#reply .rpl-setting-tabs button:hover {color:#4338ca}
+#reply .rpl-setting-tabs button[aria-pressed=true] {color:var(--rpl-accent);border-bottom-color:var(--rpl-accent)}
+#reply .rpl-setting-tabs button.rpl-on::after {content:"";width:6px;height:6px;border-radius:100%;background:#0da478}
 #reply .rpl-settings-scroll {min-height:0;overflow-y:auto;padding:20px 28px 28px;flex:1;overscroll-behavior:contain}
 #reply .rpl-label-line {align-items:center;margin-bottom:7px}
 #reply .rpl-settings-scroll :is(label,legend) {font-size:14px;font-weight:600}
-#reply #rpl-form :is(textarea,input[type=text],input[type=number]) {
+#reply #rpl-form :is(textarea,input[type=text],input[type=number],input[type=password]) {
   display:block;width:100%;padding:10px 12px;border:1px solid #d9e0ec;border-radius:10px;font-size:14px;line-height:1.55;
 }
 #reply #rpl-form textarea {resize:vertical;min-height:155px;line-height:1.6}
@@ -168,14 +202,68 @@ html:has(#rpl-dialog[open]) {overflow:hidden}
 #reply .rpl-settings-pair {display:grid;gap:16px;grid-template-columns:minmax(125px,1fr) minmax(0,1.8fr)}
 #reply .rpl-settings-pair label {display:block;margin-bottom:7px}
 #reply .rpl-switch {margin-top:22px;border-top:1px solid var(--rpl-line);padding-top:18px;display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}
-#reply .rpl-switch input {appearance:none;width:38px;height:22px;border-radius:20px;background:#cbd5e1;cursor:pointer;position:relative}
+#reply .rpl-switch input {appearance:none;flex:none;width:38px;height:22px;border-radius:20px;background:#cbd5e1;cursor:pointer;position:relative}
 #reply .rpl-switch input::after {content:"";position:absolute;left:3px;top:3px;height:16px;width:16px;border-radius:50%;background:white;box-shadow:0 1px 3px #15223a25;transition:transform .15s}
 #reply .rpl-switch input:checked {background:var(--rpl-accent)}
 #reply .rpl-switch input:checked::after {transform:translateX(16px)}
-#reply .rpl-settings-actions {margin-top:0;border-top:1px solid var(--rpl-line);padding:18px 28px max(18px,env(safe-area-inset-bottom));justify-content:flex-end}
+#reply .rpl-switch input:disabled {cursor:not-allowed;opacity:.6}
+#reply .rpl-switch:has(input:disabled) {cursor:not-allowed;color:var(--rpl-muted)}
+#reply .rpl-switch.rpl-auto-switch {margin:0;border:0;padding:0;font-size:16px}
+#reply .rpl-description {color:#52617b;line-height:1.6;margin-top:7px;font-size:13px}
+#reply .rpl-info {display:flex;align-items:flex-start;gap:9px;font-size:13px;color:#403aa3;background:#f0f2ff;padding:11px 14px;border-radius:10px;margin:15px 0 21px}
+#reply .rpl-info .rpl-icon {margin-top:2px}
+#reply .rpl-info.rpl-publish-warning {background:#fff7e7;color:#945308}
+#reply [data-section=key] h3 {font-size:16px;font-weight:620}
+#reply .rpl-key-card {padding:14px 16px;margin:15px 0;border-radius:11px;background:var(--rpl-tint)}
+#reply .rpl-key-card div {display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;font-size:13px}
+#reply .rpl-key-card div+div {margin-top:9px}
+#reply .rpl-key-card span {color:var(--rpl-muted)}
+#reply .rpl-key-card strong {font-weight:600}
+#reply #rpl-form #rpl-token {margin-top:8px}
+#reply #rpl-token:disabled {background:var(--rpl-tint)}
+#reply #rpl-key-update {margin-top:16px}
+#reply .rpl-auto-ratings,#reply .rpl-learning {border:0;min-width:0}
+#reply .rpl-auto-ratings>div {display:flex;align-items:center;gap:7px;margin:8px 0 0}
+#reply .rpl-auto-ratings label {flex:1;position:relative;cursor:pointer}
+#reply .rpl-auto-ratings input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#reply .rpl-auto-ratings label span {display:flex;align-items:center;justify-content:center;gap:5px;min-height:39px;border-radius:9px;background:#fff;border:1px solid #d9e0ec;color:#64748b}
+#reply .rpl-auto-ratings label:hover span {border-color:#a5b4fc}
+#reply .rpl-auto-ratings label .rpl-icon {width:14px;height:14px;color:#bcc6d6;fill:currentColor}
+#reply .rpl-auto-ratings input:checked+span {color:#4338ca;background:var(--rpl-pale);border-color:#abb6ff}
+#reply .rpl-auto-ratings input:checked+span .rpl-icon {color:#f3aa25}
+#reply .rpl-auto-ratings input:focus-visible+span {outline:2px solid #818cf8}
+#reply #rpl-form .rpl-error {color:#ba3049}
+#reply .rpl-auto-pair {margin:20px 0 14px;grid-template-columns:1.2fr 1fr}
+#reply #rpl-auto-content {width:100%;height:44px;padding:0 10px;border-radius:10px;font:inherit;color:inherit;background:white;border:1px solid #d9e0ec}
+#reply #rpl-auto-models {max-height:180px;overflow-y:auto;margin-top:8px;border-radius:10px;border:1px solid var(--rpl-line);padding:5px;overscroll-behavior:contain}
+#reply #rpl-auto-models label {display:flex;align-items:center;gap:10px;padding:7px 10px;cursor:pointer;border-radius:6px;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+#reply #rpl-auto-models label:hover {background:var(--rpl-tint)}
+#reply #rpl-auto-models input,#reply .rpl-learning input {accent-color:var(--rpl-accent);cursor:pointer;flex:none;width:16px;height:16px}
+#reply #rpl-auto-models p {padding:0 10px 8px}
+#reply #rpl-auto-count {font-weight:600;color:#4338ca}
+#reply .rpl-learning {margin-bottom:24px}
+#reply .rpl-learning legend {font-size:16px}
+#reply .rpl-learning p {margin-bottom:16px}
+#reply .rpl-learning label {display:flex;align-items:flex-start;gap:12px;margin-top:9px;border:1px solid #dce2ec;border-radius:11px;padding:12px 13px;cursor:pointer}
+#reply .rpl-learning label:has(input:checked) {background:#f5f6ff;border-color:#b1bcff;color:#4338ca}
+#reply .rpl-learning input {margin-top:3px}
+#reply .rpl-learning strong {font-weight:600}
+#reply #rpl-form .rpl-learning .rpl-note {display:block;margin-top:3px;font-weight:400;font-size:13px}
+#reply .rpl-label-line h3 {font-size:15px;font-weight:600}
+#reply .rpl-sample-card {margin-top:12px;border:1px solid var(--rpl-line);border-radius:12px;padding:10px 14px 14px;font-size:13px;overflow-wrap:anywhere}
+#reply .rpl-sample-title {display:flex;align-items:center;gap:9px}
+#reply .rpl-sample-title strong {font-weight:600}
+#reply .rpl-sample-title .rpl-icon-btn {margin-left:auto;border:0}
+#reply .rpl-sample-title .rpl-icon-btn:hover {color:#be3247}
+#reply .rpl-sample-review {margin:10px 0 8px;white-space:pre-wrap}
+#reply .rpl-sample-card .rpl-answer-text {font-size:13px;padding:11px 13px}
+#reply .rpl-settings-actions {margin-top:0;flex:none;border-top:1px solid var(--rpl-line);padding:18px 28px max(18px,env(safe-area-inset-bottom));justify-content:flex-end}
 #reply #rpl-defaults {margin-right:auto}
 
 @media (max-width:1100px) {
+  #reply .rpl-main-filters,#reply .rpl-secondary-filters,#reply #rpl-extra {gap:8px}
+  #reply #rpl-scopes button {padding:0 10px}
+  #reply .rpl-toggle {padding:0 9px;gap:6px}
   #reply .rpl-layout {gap:14px;grid-template-columns:minmax(280px,37%) minmax(0,1fr)}
   #reply .rpl-source,#reply .rpl-editor {padding:20px}
   #reply .rpl-row {padding:14px}
@@ -183,13 +271,33 @@ html:has(#rpl-dialog[open]) {overflow:hidden}
   #reply .rpl-actions .rpl-btn {padding:0 10px;gap:6px}
   #reply .rpl-actions #rpl-copy {margin-left:0}
 }
+@media (min-width:761px) and (max-width:980px) {
+  #reply #rpl-settings span {display:none}
+  #reply .rpl-secondary-filters {display:grid;grid-template-columns:minmax(0,1fr) minmax(205px,1fr) repeat(2,minmax(0,.8fr))}
+  #reply #rpl-extra {display:contents}
+  #reply .rpl-secondary-filters>.rpl-search {grid-column:span 2}
+  #reply .rpl-calendar {grid-column:span 2}
+}
 @media (max-width:760px) {
   #reply .rpl-layout {display:block}
   #reply .rpl-layout:not(.rpl-show-detail) #rpl-detail,#reply .rpl-show-detail .rpl-sidebar {display:none}
   #reply #rpl-back {display:inline-flex;margin-bottom:10px}
-  #reply .rpl-toolbar {gap:8px;margin-bottom:14px}
-  #reply .rpl-toolbar>.rpl-search {flex:1 1 100%;max-width:none}
-  #reply .rpl-sidebar {max-height:max(440px,calc(100dvh - 285px))}
+  #reply .rpl-toolbar {gap:8px;margin-bottom:14px;position:relative}
+  #reply .rpl-main-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #reply #rpl-scopes {grid-column:1/-1}
+  #reply .rpl-main-filters:has(#rpl-settings:not([hidden])) #rpl-scopes {margin-right:48px}
+  #reply #rpl-scopes button {padding:0 7px;font-size:12.5px}
+  #reply #rpl-settings {position:absolute;top:0;right:0;width:40px;padding:0}
+  #reply #rpl-settings span {display:none}
+  #reply .rpl-filter-sort {margin:0}
+  #reply #rpl-reset {grid-column:1/-1;grid-row:3;min-height:23px;justify-self:end;font-size:12px}
+  #reply .rpl-secondary-filters {display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #reply #rpl-expand {display:inline-flex;padding:0 10px;gap:5px}
+  #reply #rpl-extra {display:grid;grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #reply #rpl-expand[aria-expanded=false]+#rpl-extra {display:none}
+  #reply .rpl-calendar {grid-column:1/-1}
+  #reply #rpl-calendar span {margin-right:auto}
+  #reply .rpl-sidebar {max-height:max(410px,calc(100dvh - 340px))}
   #reply .rpl-list-header,#reply .rpl-paging {padding:10px 14px}
   #reply .rpl-source,#reply .rpl-editor {padding:16px}
   #reply .rpl-review-header {margin-bottom:14px}
@@ -198,27 +306,36 @@ html:has(#rpl-dialog[open]) {overflow:hidden}
   #reply .rpl-actions {gap:8px}
   #reply .rpl-actions .rpl-btn {flex:1 1 auto}
   #reply .rpl-dialog-title,#reply .rpl-settings-scroll,#reply .rpl-settings-actions {padding-left:18px;padding-right:18px}
+  #reply .rpl-setting-tabs {padding:0 18px;gap:10px}
+  #reply .rpl-setting-tabs button {font-size:13px;gap:5px}
   #reply .rpl-dialog-title {padding-top:18px;padding-bottom:18px}
 }
 @media (max-width:520px) {
-  #reply .rpl-toolbar {position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  #reply .rpl-toolbar>.rpl-search {grid-column:span 2}
-  #reply .rpl-filter {position:static}
-  #reply .rpl-toggle {padding:0 10px;font-size:12.5px}
-  #reply .rpl-picker {top:93px;right:0;left:0;width:100%}
-  #reply .rpl-filter:has(#rpl-status) .rpl-picker {top:141px}
-  #reply .rpl-checkbox {justify-content:center}
-  #reply .rpl-settings-open {grid-column:2;grid-row:4;width:100%;padding:0 10px}
-  #reply .rpl-toolbar:has(#rpl-reset[hidden]) .rpl-settings-open {grid-column:span 2}
-  #reply .rpl-toolbar:has(#rpl-settings[hidden]) #rpl-reset {grid-column:span 2}
+  #reply .rpl-toggle {padding:0 9px;gap:5px;font-size:12.5px}
+  #reply .rpl-filter-sort .rpl-icon:first-child {display:none}
+  #reply .rpl-picker {width:calc(100vw - 30px)}
+  #reply #rpl-match-hint {font-size:12px}
   #reply .rpl-settings-actions {gap:8px;padding-top:12px}
   #reply .rpl-settings-actions .rpl-btn {padding:0 11px}
   #reply .rpl-tone span {font-size:12px}
+}
+@media (max-width:415px) {
+  #reply .rpl-setting-tabs {display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:8px 14px}
+  #reply .rpl-setting-tabs button {min-height:32px;white-space:nowrap;border:0;border-radius:7px}
+  #reply .rpl-setting-tabs [aria-pressed=true] {background:var(--rpl-pale)}
 }
 @media (max-width:390px) {
   #reply .rpl-settings-pair {grid-template-columns:100%}
   #reply .rpl-settings-actions #rpl-defaults {width:100%;order:3}
   #reply .rpl-settings-actions .rpl-btn {flex:1}
+  #reply .rpl-setting-tabs button {font-size:12px}
+  #reply .rpl-auto-ratings label span {gap:3px}
+}
+@media (max-height:520px) {
+  #reply .rpl-dialog-title,#reply .rpl-settings-actions {padding-top:7px;padding-bottom:7px}
+  #reply .rpl-dialog-title p {display:none}
+  #reply .rpl-setting-tabs button {min-height:34px}
+  #reply .rpl-settings-scroll {padding-top:12px}
 }
 @media (prefers-reduced-motion:reduce) {
   #reply #rpl-dialog[open],#reply .rpl-spinner {animation:none}

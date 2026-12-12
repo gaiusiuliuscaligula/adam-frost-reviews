@@ -12,13 +12,17 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from app.ai import DraftConflict, MissingReview, ModelUnavailable, write_draft
+from app.reply_examples import list_examples, set_example
 from app.reply_settings import ReplyOptions, SettingsRequest, read_settings, save_settings
+from app.wb_keys import key_status, replace_key
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,6 +30,14 @@ assets = Path(__file__).resolve().parents[1] / "web"
 app.mount("/assets", StaticFiles(directory=assets), name="assets")
 session_cookie = "__Host-af_session"
 session_seconds = 12 * 60 * 60
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError):
+    # Do not echo even malformed key submissions in FastAPI validation errors.
+    if request.url.path == "/api/wb-key":
+        return JSONResponse({"detail": "Проверьте формат ключа WB."}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 def web_accounts():
@@ -213,12 +225,17 @@ def dashboard(request: Request, start: date | None = None, end: date | None = No
             "tag_daily": tag_daily, "status": status, "can_edit": request.state.role == "admin"}
 
 
+def settings_payload(db, settings, info):
+    return {"settings": settings, "defaults": ReplyOptions().model_dump(), "examples": list_examples(db),
+            "wb": {k: info.get(k) for k in ("can_publish", "status", "expires_at")}}
+
+
 @app.get("/api/reply-settings")
 def reply_settings(request: Request):
     if request.state.role != "admin":
         raise HTTPException(403, "Настройки доступны только администратору.")
     with web_db() as db:
-        return {"settings": read_settings(db), "defaults": ReplyOptions().model_dump()}
+        return settings_payload(db, read_settings(db), key_status())
 
 
 @app.put("/api/reply-settings")
@@ -226,53 +243,144 @@ def update_reply_settings(request: Request, options: SettingsRequest):
     if request.state.role != "admin":
         raise HTTPException(403, "Настройки доступны только администратору.")
     with web_db() as db:
-        saved = save_settings(db, options)
+        if options.auto_models:
+            known = db.execute("SELECT model_id FROM mart.models WHERE model_id=ANY(%s::text[])",
+                               (options.auto_models,)).fetchall()
+            if set(options.auto_models) != {row["model_id"] for row in known}:
+                raise HTTPException(422, "Справочник моделей изменился. Проверьте выбор в настройках.")
+        info = key_status()
+        if options.auto_publish and not (options.auto_enabled and info["can_publish"] and info.get("fingerprint")):
+            raise HTTPException(422, "Для публикации включите автоответы и подключите ключ WB с правом записи.")
+        saved = save_settings(db, options, info.get("fingerprint"))
         if not saved:
             raise HTTPException(409, "Настройки уже изменились. Откройте их заново.")
-        return {"settings": saved, "defaults": ReplyOptions().model_dump()}
+        return settings_payload(db, saved, info)
+
+
+class WBKeyRequest(BaseModel):
+    token: SecretStr = Field(min_length=1, max_length=8192)
+    revision: int = Field(ge=0, le=2147483647, strict=True)
+
+
+@app.put("/api/wb-key")
+def change_wb_key(request: Request, data: WBKeyRequest):
+    if request.state.role != "admin":
+        raise HTTPException(403, "Менять ключ может только администратор.")
+    with web_db() as db:
+        current = db.execute("SELECT revision FROM ai.reply_settings WHERE singleton FOR UPDATE").fetchone()
+        if current["revision"] != data.revision:
+            raise HTTPException(409, "Настройки уже изменились. Откройте их заново.")
+        try:
+            info = replace_key(data.token.get_secret_value().strip())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        # The publisher also binds its opt-in to a specific key fingerprint.
+        # A replacement can never silently enable sending, even after a DB failure.
+        db.execute("""UPDATE ai.reply_settings SET auto_publish=false,publish_key=NULL,
+                      publish_since=NULL,revision=revision+1,updated_at=now() WHERE singleton""")
+        return settings_payload(db, read_settings(db), info)
+
+
+class ExampleRequest(BaseModel):
+    source: Literal["draft", "wb", "remove"]
+    revision: int | None = Field(default=None, ge=0)
+    input_hash: str | None = Field(default=None, min_length=1, max_length=128)
+    body: str | None = Field(default=None, min_length=1, max_length=10000)
+
+
+@app.put("/api/reply-examples/{feedback_id}")
+def change_example(feedback_id: str, request: Request, data: ExampleRequest):
+    if request.state.role != "admin":
+        raise HTTPException(403, "Управлять примерами может только администратор.")
+    if data.source != "remove" and (data.revision is None or not data.input_hash or not data.body):
+        raise HTTPException(422, "Выберите сохранённый ответ.")
+    with web_db() as db:
+        try:
+            set_example(db, feedback_id, data.source, data.revision, data.input_hash, data.body)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"examples": list_examples(db)}
 
 
 @app.get("/api/replies")
 def replies(request: Request, offset: int = Query(0, ge=0, le=2147483647),
             model_id: str | None = None, rating: int | None = Query(None, ge=1, le=5),
             q: str = Query("", max_length=160), with_text: bool = False,
-            status: Literal["all", "new", "draft", "review"] = "all"):
+            status: Literal["all", "new", "draft", "review"] = "all",
+            answer: Literal["unanswered", "answered", "all", "external", "matched",
+                            "rejected", "published"] = "unanswered",
+            content: Literal["all", "text", "empty", "media"] = "all",
+            start: date | None = None, end: date | None = None,
+            sort: Literal["newest", "oldest", "low", "high"] = "newest"):
     if "\x00" in q or (model_id and "\x00" in model_id):
         raise HTTPException(422, "Уберите недопустимые символы из фильтра.")
-    # All filter values use bound parameters. The count uses the same snapshot
-    # as the page and stays accurate even after a queue has shrunk.
+    if start and end and end < start:
+        raise HTTPException(422, "Дата окончания раньше даты начала.")
+    # Only fixed SQL fragments are used for sorting. The feedback ID breaks ties
+    # deterministically when many reviews have the same timestamp or rating.
+    order = {
+        "newest": "r.created_at DESC NULLS LAST",
+        "oldest": "r.created_at ASC NULLS LAST",
+        "low": "r.rating ASC NULLS LAST, r.created_at DESC NULLS LAST",
+        "high": "r.rating DESC NULLS LAST, r.created_at DESC NULLS LAST",
+    }[sort] + ", r.feedback_id"
     params = {"offset": offset, "model": model_id or None, "rating": rating,
+              "answer": answer, "content": content, "start": start, "end": end,
               "query": q.strip().lower().replace("ё", "е"), "with_text": with_text, "status": status}
+    # Filter once, keeping only the sort keys and ID in memory. Fetch the
+    # cleaned texts and calculate hashes for the current page only. The count
+    # survives even an empty page if the queue shrank between requests.
     selection = """
-        FROM mart.reply_inputs r
-        LEFT JOIN ai.reply_drafts d USING (feedback_id)
-        CROSS JOIN (SELECT revision FROM ai.reply_settings WHERE singleton) s
-        WHERE NOT r.has_answer AND (%(model)s::text IS NULL OR r.model_id=%(model)s)
+        WITH hits AS MATERIALIZED (
+        SELECT r.feedback_id, r.rating, r.created_at
+        FROM mart.reply_queue r
+        WHERE (%(model)s::text IS NULL OR r.model_id=%(model)s)
           AND (%(rating)s::int IS NULL OR r.rating=%(rating)s)
-          AND (NOT %(with_text)s OR concat(r.review_text,r.pros,r.cons) ~ '[^[:space:]]')
+          AND (%(start)s::date IS NULL OR r.created_at >=
+               (%(start)s::date::timestamp AT TIME ZONE 'Europe/Moscow'))
+          AND (%(end)s::date IS NULL OR r.created_at <
+               ((%(end)s::date + 1)::timestamp AT TIME ZONE 'Europe/Moscow'))
+          AND (%(answer)s='all'
+            OR (%(answer)s='unanswered' AND NOT r.has_answer)
+            OR (%(answer)s='answered' AND r.has_answer)
+            OR (%(answer)s='external' AND r.has_answer AND NOT r.draft_matches)
+            OR (%(answer)s='matched' AND r.draft_matches)
+            OR (%(answer)s='rejected' AND r.has_answer AND r.answer_state='rejectedAntispam')
+            OR (%(answer)s='published' AND r.has_answer AND r.answer_state='wbRu'))
+          AND (NOT %(with_text)s OR r.has_text)
+          AND (%(content)s='all' OR (%(content)s='text' AND r.has_text)
+            OR (%(content)s='empty' AND NOT r.has_text)
+            OR (%(content)s='media' AND (r.has_photo OR r.has_video)))
           AND (%(query)s='' OR strpos(translate(
-                lower(concat_ws(' ',r.nm_id,r.model_name,r.product_name,r.review_text,r.pros,r.cons)),
+                lower(concat_ws(' ',r.nm_id,r.model_name,r.product_name,
+                                r.review_text,r.pros,r.cons,r.answer_text,r.body)),
                 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё', 'абвгдеежзийклмнопрстуфхцчшщъыьэюяе'),
                 %(query)s)>0)
-          AND (%(status)s='all' OR (%(status)s='new' AND d.feedback_id IS NULL)
-            OR (%(status)s='draft' AND d.feedback_id IS NOT NULL)
-            OR (%(status)s='review' AND d.feedback_id IS NOT NULL AND
-                (d.needs_review OR d.input_hash <> r.input_hash OR
-                 (d.model <> 'editor' AND d.settings_revision IS DISTINCT FROM s.revision))))
+          AND (%(status)s='all' OR (%(status)s='new' AND r.body IS NULL)
+            OR (%(status)s='draft' AND r.body IS NOT NULL)
+            OR (%(status)s='review' AND NOT r.has_answer AND r.body IS NOT NULL AND
+                (r.needs_review OR r.stale OR r.settings_changed)))
+        ), page AS (
+            SELECT * FROM hits r ORDER BY {order} LIMIT 25 OFFSET %(offset)s
+        )
+        SELECT totals.n, r.feedback_id,r.nm_id,r.model_name,r.product_name,r.created_at,r.rating,
+               r.review_text,r.pros,r.cons,r.input_hash,r.body,r.needs_review,
+               r.revision,r.updated_at,r.stale,r.settings_changed,
+               r.has_answer,r.answer_text,r.answer_state,r.draft_matches,r.has_photo,r.has_video,
+               e.source AS example_source
+        FROM (SELECT count(*) AS n FROM hits) totals
+        LEFT JOIN page ON true
+        LEFT JOIN mart.reply_queue r USING (feedback_id)
+        LEFT JOIN mart.reply_examples e ON e.feedback_id=r.feedback_id AND e.active
+        ORDER BY {order}
     """
     with web_db() as db:
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        total = db.execute("SELECT count(*) AS n " + selection, params).fetchone()["n"]
-        rows = db.execute(
-            """SELECT r.feedback_id,r.nm_id,r.model_name,r.product_name,r.created_at,r.rating,
-                      r.review_text,r.pros,r.cons,r.input_hash,d.body,d.needs_review,
-                      COALESCE(d.revision,0) AS revision,d.updated_at,
-                      COALESCE(d.input_hash <> r.input_hash,false) AS stale,
-                      COALESCE(d.model <> 'editor' AND d.settings_revision IS DISTINCT FROM s.revision,
-                               false) AS settings_changed """ + selection +
-            " ORDER BY r.created_at DESC NULLS LAST,r.feedback_id LIMIT 25 OFFSET %(offset)s",
-            params,
-        ).fetchall()
+        db.execute("SET TRANSACTION READ ONLY")
+        result = db.execute(selection.format(order=order), params).fetchall()
+    total = result[0]["n"]
+    rows = [r for r in result if r["feedback_id"] is not None]
+    for row in rows:
+        del row["n"]
     return {"reviews": rows, "total": total, "has_more": offset + len(rows) < total,
             "can_edit": request.state.role == "admin"}
 

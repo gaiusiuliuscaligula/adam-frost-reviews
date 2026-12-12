@@ -29,4 +29,7 @@ with DAG(
     tags=["adam-frost"],
 ) as reviews:
     sources = [step("reviews"), step("products"), step("tags")]
-    sources >> step("prepare") >> step("classify") >> step("store") >> step("quality") >> step("exports")
+    quality = step("quality")
+    sources >> step("prepare") >> step("classify") >> step("store") >> quality
+    quality >> step("exports")
+    quality >> step("drafts") >> step("publish")

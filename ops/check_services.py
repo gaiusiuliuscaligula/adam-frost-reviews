@@ -27,7 +27,8 @@ def check_airflow(logins):
         if json.loads(fetch(api, headers))["is_paused"]:
             raise RuntimeError("DAG is paused")
     # The remaining checks deliberately use the viewer's token.
-    expected = {"reviews", "products", "tags", "prepare", "classify", "store", "quality", "exports"}
+    expected = {"reviews", "products", "tags", "prepare", "classify", "store", "quality", "exports",
+                "drafts", "publish"}
     tasks = json.loads(fetch(api + "/tasks", headers))["tasks"]
     if {row["task_id"] for row in tasks} != expected:
         raise RuntimeError("Unexpected task graph")
@@ -37,12 +38,12 @@ def check_airflow(logins):
     url = api + "/dagRuns/" + quote(latest["dag_run_id"], safe="")
     instances = json.loads(fetch(url + "/taskInstances", headers))["task_instances"]
     if {row["task_id"] for row in instances if row["state"] == "success"} != expected:
-        raise RuntimeError("Not all eight tasks succeeded")
+        raise RuntimeError("Not all scheduled tasks succeeded")
     for row in instances:
         log_url = url + "/taskInstances/{task_id}/logs/{try_number}".format(**row)
         if b"AF_RESULT " not in fetch(log_url, headers):
             raise RuntimeError("Task counters not found: " + row["task_id"])
-    print("Viewer can read the DAG and all eight logs.")
+    print(f"Viewer can read the DAG and all {len(expected)} logs.")
 
 
 def check_database():

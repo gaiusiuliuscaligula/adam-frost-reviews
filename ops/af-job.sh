@@ -3,7 +3,7 @@
 set -eu
 [[ $# == 1 ]] || exit 64
 case "$1" in
-  reviews|products|tags|prepare|classify|store|quality|exports) ;;
+  reviews|products|tags|prepare|classify|store|quality|exports|drafts|publish) ;;
   *) exit 64 ;;
 esac
 unit=af-job-$1.service

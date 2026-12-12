@@ -58,7 +58,7 @@
 .tr-select > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .tr-select > svg { margin-left: auto; }
 .tr-menu {
-  position: absolute; z-index: 12; top: calc(100% + 8px); width: min(350px, 100vw - 24px);
+  position: absolute; z-index: 12; top: calc(100% + 8px); width: min(390px, 100vw - 24px);
   padding: 12px; background: white; border-radius: 14px;
   border: 1px solid var(--tr-edge); box-shadow: 0 15px 44px #1826491f, 0 2px 6px #18264909;
 }
@@ -84,11 +84,12 @@
 .tr-options { max-height: clamp(155px, 31vh, 280px); overflow-y: auto; overscroll-behavior: contain; margin-top: 9px; }
 .tr-option {
   display: flex; align-items: center; text-align: left; gap: 10px;
-  padding: 9px; width: 100%; border-radius: 8px; overflow-wrap: anywhere;
+  padding: 9px; width: 100%; border-radius: 8px;
 }
 .tr-option:hover:enabled, .tr-option:focus-visible { background: #f5f6fd; outline-offset: -2px; }
 .tr-option[aria-pressed="true"] { color: var(--tr-accent); }
-.tr-option small { margin-left: auto; font-size: 11px; }
+.tr-option > span:not(.tr-mark) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tr-option small { flex: none; white-space: nowrap; font-size: 11px; }
 .tr-pos { color: #05765d; }
 .tr-neg { color: #c53f56; }
 .tr-mark {

@@ -88,38 +88,7 @@ if systemctl is-active --quiet af-airflow-scheduler; then
 fi
 ln -sfn "$release" "$root/.next"
 mv -Tf "$root/.next" "$root/current"
-write_job() {
-  local job=$1 user=$2 settings=$3 command=$4
-  cat > "/etc/systemd/system/af-job-$job.service" <<EOF
-[Unit]
-Description=Adam Frost $job
-After=postgresql.service network-online.target
-[Service]
-Type=oneshot
-User=$user
-Group=$user
-WorkingDirectory=$root/current
-Environment=DATABASE_URL=postgresql:///adam_frost
-Environment=AGENT_DATABASE_URL=postgresql:///adam_frost
-Environment=PYTHONDONTWRITEBYTECODE=1
-$settings
-ExecStart=$root/app-env/bin/python -m $command
-TimeoutStartSec=8min
-UMask=0077
-PrivateTmp=true
-NoNewPrivileges=true
-EOF
-}
-write_job reviews afingest "EnvironmentFile=$conf/wb.env" 'app.job reviews'
-for name in products tags; do
-  write_job "$name" afingest "EnvironmentFile=$conf/sheets.env" "app.job $name"
-done
-write_job prepare afagent '' 'app.job prepare'
-write_job classify afagent "EnvironmentFile=$conf/model.env" 'app.job classify'
-write_job store afagent '' 'app.job store'
-write_job quality afexport '' 'app.job quality'
-write_job exports afexport '' 'app.job exports'
-install -m 755 -o root -g root "$release/ops/af-job.sh" /usr/local/bin/af-job
+bash "$release/ops/install-jobs.sh"
 cat >/etc/sudoers.d/adam-frost-jobs <<'EOF'
 afflow ALL=(root) NOPASSWD: /usr/local/bin/af-job
 EOF

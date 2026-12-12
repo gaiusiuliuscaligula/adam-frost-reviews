@@ -5,7 +5,8 @@ import logging
 import time
 
 
-JOBS = ("reviews", "products", "tags", "prepare", "classify", "store", "quality", "exports")
+JOBS = ("reviews", "products", "tags", "prepare", "classify", "store", "quality", "exports",
+        "drafts", "publish")
 
 
 def run(name):
@@ -26,6 +27,12 @@ def run(name):
     if name == "exports":
         from app.exports import export_snapshot
         return export_snapshot()
+    if name == "drafts":
+        from app.auto_replies import prepare_auto_replies
+        return prepare_auto_replies()
+    if name == "publish":
+        from app.auto_publish import publish_pending
+        return publish_pending()
     raise ValueError("Unknown job")
 
 

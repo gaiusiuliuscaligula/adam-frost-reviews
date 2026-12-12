@@ -67,7 +67,8 @@ def publish(app_only=False):
                "runuser -u postgres -- psql -Xq --single-transaction -v ON_ERROR_STOP=1 "
                '-d adam_frost -f "$f"; done; '
                f"ln -sfn {dest} /opt/adam-frost/.next && "
-               "mv -Tf /opt/adam-frost/.next /opt/adam-frost/current && systemctl restart af-web")
+               "mv -Tf /opt/adam-frost/.next /opt/adam-frost/current && "
+               f"bash {dest}/ops/install-jobs.sh && systemctl restart af-web")
         return
     command = f"/bin/bash {dest}/ops/install.sh {IP}"
     remote("install -m 600 /dev/null /var/log/adam-frost-install.log && " +

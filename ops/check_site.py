@@ -45,6 +45,16 @@ def verify_role(base, user, password, can_edit):
         headers = {"Content-Type": "application/json", "Origin": base}
         expect_denied(client, Request(path, data=b"{}", headers=headers), 403)
         expect_denied(build_opener(), Request(path, data=b"{}", headers={**headers, **auth}), 403)
+        expect_denied(client, base + "/api/reply-settings", 403)
+        for path in ("/api/wb-key", "/api/reply-examples/check-readonly"):
+            expect_denied(client, Request(base + path, data=b"{}", headers=headers, method="PUT"), 403)
+    else:
+        with client.open(base + "/api/reply-settings", timeout=30) as response:
+            config = json.load(response)
+        if set(config["wb"]) != {"status", "can_publish", "expires_at"}:
+            raise RuntimeError("Unexpected key metadata")
+        if config["wb"]["can_publish"] and config["wb"]["status"] != "write":
+            raise RuntimeError("Unexpected publication rights")
     with client.open(Request(base + "/logout", data=b"", headers={"Origin": base}), timeout=20) as logout:
         if logout.url != base + "/login":
             raise RuntimeError("Form logout failed")
@@ -76,7 +86,7 @@ def check(save, verify_draft):
             raise RuntimeError("Incomplete site reader credentials")
         verify_role(base, login["WEB_READER_USER"], login["WEB_READER_PASSWORD"], False)
     if verify_draft:
-        # Generate at most one local draft; this app has no WB publication method.
+        # This manual request never enters the automatic publication queue.
         item = next((r for r in replies["reviews"] if r.get("body")), None)
         if item is None:
             item = next(r for r in replies["reviews"] if any(r.get(k) for k in ("review_text","pros","cons")))

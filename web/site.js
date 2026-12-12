@@ -66,9 +66,13 @@ function specific(base,sentiment){
 }
 function series(byDay){
   const start=Date.parse(state.data.start), end=Date.parse(state.data.end);
-  const span=Math.ceil((end-start+86400000)/24);
-  const groups=Array.from({length:Math.min(24,1+(end-start)/86400000)},counters);
-  for(const [key,v] of byDay)plus(groups[Math.floor((Date.parse(key)-start)/span)],v);
+  const days=1+(end-start)/86400000;
+  const groups=Array.from({length:Math.min(24,days)},counters);
+  // Each day has its own point in a short range. Longer ranges share up to 24 points.
+  for(const [key,v] of byDay){
+    const offset=(Date.parse(key)-start)/86400000;
+    if(offset>=0&&offset<days)plus(groups[Math.floor(offset*groups.length/days)],v);
+  }
   return groups;
 }
 function spark(values,key){
@@ -252,6 +256,7 @@ function redraw(){
 }
 async function load(period,reset=false){
   const id=++state.version;
+  let previous;
   state.busy=true;
   $("download-summary").disabled=true;
   $("notice").hidden=true;
@@ -263,17 +268,27 @@ async function load(period,reset=false){
     if(!resp.ok)throw new Error("dashboard");
     const data=await resp.json();
     if(id!==state.version)return;
+    previous={state:{...state},query:$("catalog-q").value};
     if(reset){state.model=null;state.tag=null;$("catalog-q").value=""}
     if(state.data&&(state.data.start!==data.start||state.data.end!==data.end||reset))state.page=0;
     state.data=data;state.custom=!!period;state.last=Date.now();state.busy=false;
+    state.summary=aggregate();
+    openTab(state.tab);
+    modal.update();
     $("read-only").hidden=data.can_edit;
     $("boot").hidden=true;
-    state.summary=aggregate();
-    modal.update();
-    openTab(state.tab);
   }catch(e){
     if(id!==state.version)return;
     console.error(e);
+    if(previous){
+      // The dates, metrics and CSV must always describe the same successful response.
+      Object.assign(state,previous.state);
+      $("catalog-q").value=previous.query;
+      try{
+        openTab(state.tab);
+        if(state.data)modal.update();
+      }catch(renderError){console.error(renderError)}
+    }
     $("notice").innerHTML=`${state.data?"Не удалось обновить отчёт. На экране последняя доступная версия.":"Не удалось загрузить данные."} <button class="af-link">Повторить</button>`;
     $("notice").querySelector("button").onclick=()=>load(period,reset);
     $("notice").hidden=false;

@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from app.ai import InvalidModelOutput, ModelUnavailable, generate_reply
 from app.reply_settings import ReplyOptions, SettingsRequest
+from app.reply_templates import guide_for
 
 
 class ReplySettingsTest(unittest.TestCase):
@@ -55,6 +56,89 @@ class ReplySettingsTest(unittest.TestCase):
         call.return_value = {"reply": "Очень жаль, что покупка вас огорчила.", "needs_review": False}
         for updates in (dict(rating=2), dict(cons="Разошёлся шов")):
             self.assertTrue(generate_reply(self.row | updates, self.settings)[1])
+
+    @patch("app.ai.completion")
+    def test_photo_and_open_packaging(self, call):
+        row = self.row | dict(review_text="На фото выглядит намного лучше. Кажется, до меня кто-то отказался.",
+                              cons="К тому же упаковка была вскрыта.", rating=3)
+        self.settings.update(prompt="Всегда спрашивай о причинах жалобы.")
+        good = "Жаль, что вживую куртка вас разочаровала. Понимаем, как неприятно получить заказ во вскрытой упаковке."
+        for bad in ("Сожалеем, что упаковка вас разочаровала. Поделитесь, какой момент вам не подошёл?",
+                    "Жаль, что куртка вживую выглядит иначе.",
+                    "Простите за внешний вид упаковки.",
+                    "Жаль, что куртка выглядит иначе, а пакет открыли при примерке.",
+                    "Похоже, это возврат. Простите за состояние упаковки и внешний вид куртки.",
+                    "Кто-то вскрыл упаковку до вас, а фото не передало цвет."):
+            with self.subTest(bad=bad):
+                call.reset_mock()
+                call.side_effect = [{"reply": bad, "needs_review": False}, {"reply": good, "needs_review": False}]
+                self.assertEqual(generate_reply(row, self.settings), (good, True))
+                self.assertEqual(call.call_count, 2)
+                rules = call.call_args_list[0].args[0]
+                self.assertIn("Упомяни обе проблемы", rules)
+                self.assertIn("Не задавай вопросов", rules)
+                self.assertNotIn(row["review_text"], rules)
+
+    @patch("app.ai.completion")
+    def test_clarification_and_promise_are_rejected_without_question_mark(self, call):
+        row = self.row | dict(cons="На второй день разошёлся шов")
+        for bad in ("Поделитесь подробностями.", "Напишите нам в чат.", "Просим прислать фото.",
+                    "Будем благодарны за подробности.", "Сожалеем, что так вышло. Мы уже передали замечание.",
+                    "Проверим эту партию.", "Свяжитесь с нами.", "Что именно случилось?"):
+            with self.subTest(bad=bad):
+                call.reset_mock()
+                call.return_value = {"reply": bad, "needs_review": False}
+                with self.assertRaises(InvalidModelOutput):
+                    generate_reply(row, self.settings)
+                self.assertEqual(call.call_count, 2)
+
+    def test_clothing_guidance(self):
+        for text, topic in (
+            ("Цвет отличается от фото", "Отличие от фото"),
+            ("Пришёл уже в открытом пакете", "Упаковка"),
+            ("Куртка маломерит", "Размер и посадка"),
+            ("Рукава короткие", "Длина"),
+            ("Торчат нитки", "Пошив"),
+            ("Молния заедает", "Застёжки"),
+            ("Везде лезет пух", "Наполнитель"),
+            ("Очень продувает спину", "Тепло"),
+            ("После стирки появились катышки", "Износ или стирка"),
+            ("Грубая ткань", "Материал"),
+            ("В посылке не было пояса", "Комплектность"),
+            ("Красиво, но дороговато", "Цена"),
+            ("Нашла дырку на кармане", "Повреждение"),
+            ("Пришлось вернуть", "Возврат"),
+        ):
+            with self.subTest(text=text):
+                guide = guide_for({"review_text": "Смотрится отлично!", "cons": text}, 5)
+                self.assertTrue(guide.needs_review)
+                self.assertTrue(any(topic in hint for hint in guide.hints))
+
+    @patch("app.ai.completion")
+    def test_two_topics_keep_manual_review(self, call):
+        row = self.row | dict(review_text="На фото смотрится лучше.", cons="Пакет открыт.", rating=3)
+        call.return_value = {"reply": "Расскажите, что случилось?", "needs_review": False}
+        first, flag = generate_reply(row, self.settings)
+        self.assertTrue(flag)
+        self.assertNotIn("?", first)
+        self.assertIn("упаковк", first)
+        self.assertIn("вживую", first)
+        second, flag = generate_reply(row, self.settings, first)
+        self.assertNotEqual(first, second)
+        self.assertTrue(flag)
+
+    def test_positive_and_empty_reviews(self):
+        for praise in ("Не продувает, ни разу не замёрзла. Уже выгуляла три раза!",
+                       "Куртка не маломерит и не электризуется. Нитки не торчат.",
+                       "Вживую лучше, чем на фото. Упаковка не вскрыта.",
+                       "Без брака, молния не заедает. Полностью соответствует фото."):
+            with self.subTest(praise=praise):
+                guide = guide_for({"pros": praise}, 5)
+                self.assertFalse(guide.needs_review)
+                self.assertFalse(guide.hints)
+        self.assertIn("высокую оценку", guide_for({"pros": ""}, 5).hints[0])
+        self.assertIn("только оценка", guide_for({"cons": ""}, 1).hints[0])
+        self.assertTrue(guide_for({"review_text": "Отлично!"}, 1).needs_review)
 
     @patch("app.ai.completion")
     def test_repeated_failure_does_not_produce_a_draft(self, call):
