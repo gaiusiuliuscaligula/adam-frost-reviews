@@ -3,66 +3,65 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f6">
+  <meta name="theme-color" content="#f5f7fb">
   <title>Отзывы о пуховиках · Adam Frost</title>
+  <link rel="preload" as="font" href="/assets/inter-cyrillic.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/base.css">
   <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/trends.css">
+  <link rel="stylesheet" href="/assets/replies.css">
+  <script defer src="/assets/trends.js"></script>
+  <script defer src="/assets/replies.js"></script>
+  <script defer src="/assets/filters.js"></script>
   <script defer src="/assets/site.js"></script>
 </head>
 <body>
-  <header><div class="brand">ADAM FROST</div><span class="brand-division">Аналитика отзывов</span>
-    <form class="sign-out" action="/logout" method="post"><span id="read-only" hidden>Только чтение</span><button type="submit">Выйти</button></form>
-  </header>
-  <main>
-    <div class="mast"><h1>Отзывы о пуховиках</h1><div id="fresh" class="fresh" role="status">Загрузка данных…</div></div>
-    <nav aria-label="Разделы">
-      <button data-tab="summary" aria-current="page">Сводка</button><button data-tab="trend">Динамика</button><button data-tab="reply">Автоответы</button>
-    </nav>
-    <p id="notice" class="notice" role="alert" hidden></p>
-    <section id="filters" class="filters" aria-label="Фильтры аналитики">
-      <div class="filter-pair"><label>С даты<input type="date" id="start"></label><label>По дату<input type="date" id="end"></label></div>
-      <details id="model-filter" class="picker"><summary>Модели <b id="model-count">…</b></summary><div class="options" id="model-options"></div></details>
-      <details id="tag-filter" class="picker"><summary>Теги <b id="tag-count">…</b></summary><div class="options" id="tag-options"></div></details>
-    </section>
-    <div id="processing" class="processing" hidden>
-      <progress id="processing-bar" max="1" value="0" aria-label="Обработка отзывов для ИИ-разметки"></progress>
-      <span id="processing-count"></span>
-      <span class="muted">Включая отзывы без текста, учтённые автоматически.</span>
+  <header class="af-top">
+    <div class="frame top-inner">
+      <span class="identity"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#5046e5"/><path d="m5 30 14-23 7 11-3 5-4-6-8 13Z" fill="white"/><path d="m15 30 11-18 10 18h-6l-4-8-5 8Z" fill="#b9ccff"/></svg>Adam Frost</span>
+      <nav class="af-tabs" aria-label="Разделы">
+        <button data-tab="summary" aria-current="page"><i data-ico="grid"></i>Сводка</button>
+        <button data-tab="trend"><i data-ico="trend"></i>Динамика</button>
+        <button data-tab="reply"><i data-ico="reply"></i>Автоответы</button>
+      </nav>
+      <div class="af-account">
+        <span id="fresh" role="status">Загрузка…</span>
+        <span id="read-only" hidden>Только чтение</span>
+        <form action="/logout" method="post"><button type="submit" class="af-icon-btn" aria-label="Выйти" title="Выйти"><i data-ico="logout"></i></button></form>
+      </div>
     </div>
-    <section id="summary" class="page">
-      <div class="stats">
-        <div><span>Все отзывы</span><strong id="stat-total">—</strong></div>
-        <div><span>Размеченные отзывы</span><strong id="stat-tagged">—</strong></div>
-        <div><span>Охват разметки</span><strong id="stat-coverage">—</strong></div>
-      </div>
-      <div class="section-heading export-heading">
-        <div><h2>За что хвалят и критикуют</h2><p>Доля тега среди размеченных отзывов каждой модели.</p></div>
-        <button id="download-summary" class="secondary" disabled>Скачать CSV</button>
-      </div>
-      <div id="model-cards"></div>
-    </section>
-    <section id="trend" class="page" hidden>
-      <div class="section-heading"><h2>Динамика по неделям</h2><p>Доля тега среди размеченных отзывов модели за неделю.</p></div>
-      <div class="chart-card">
-        <div class="chart-tools">
-          <div class="toggle" aria-label="Режим графика"><button data-mode="models" aria-pressed="true">Сравнить модели</button><button data-mode="tags" aria-pressed="false">Сравнить теги</button></div>
-          <label id="anchor-label"><span>Тег</span><select id="anchor"></select></label>
+  </header>
+  <main class="frame">
+    <div class="af-mast">
+      <h1 id="page-name">Аналитика отзывов</h1>
+      <button class="af-btn primary" id="download-summary" aria-label="Скачать CSV" disabled><i data-ico="download"></i><span>Скачать CSV</span></button>
+    </div>
+    <div id="filters" class="af-filters" aria-label="Фильтры аналитики">
+      <button class="af-btn" id="date-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="calendar"></i><span>Период</span><i data-ico="down"></i></button>
+      <button class="af-btn" id="model-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="box"></i><span>Все модели</span><i data-ico="down"></i></button>
+      <button class="af-btn" id="tag-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="tag"></i><span>Все теги</span><i data-ico="down"></i></button>
+      <button class="af-link" id="reset" hidden><i data-ico="reset"></i>Сбросить</button>
+      <div id="processing" hidden></div>
+    </div>
+    <div id="notice" role="alert" hidden></div>
+    <div id="boot" aria-label="Загрузка аналитики"><div></div><div></div></div>
+    <section id="summary" class="page" hidden>
+      <div id="metrics" class="af-metrics"></div>
+      <div id="spotlight" hidden></div>
+      <div id="leaders" class="af-leaders"></div>
+      <section id="catalog" class="af-panel">
+        <div class="af-section">
+          <h2>Сравнение моделей <span id="catalog-count"></span></h2>
+          <label class="af-search"><i data-ico="search"></i><input type="search" id="catalog-q" placeholder="Найти модель" aria-label="Поиск в таблице моделей"></label>
         </div>
-        <p id="chart-empty" class="empty" hidden></p>
-        <div id="plot-wrap"><canvas id="plot" tabindex="0" aria-label="Недельная динамика. Стрелки вправо и влево выбирают неделю. Точные данные доступны в таблице ниже."></canvas></div>
-        <div id="chart-tip" role="status" hidden></div>
-        <div id="legend" class="legend"></div>
-        <details id="chart-details"><summary>Показать числа по неделям</summary><div class="table-scroll" id="chart-table"></div></details>
-      </div>
+        <div id="model-table"></div>
+        <div id="pages" class="af-pages"></div>
+      </section>
     </section>
-    <section id="reply" class="page" hidden>
-      <div class="section-heading"><h2>Черновики ответов</h2><p id="reply-hint">Отзывы без ответа в Wildberries.</p></div>
-      <div class="reply-tools"><label>Модель<select id="reply-model"><option value="">Все модели</option></select></label><button id="queue-reload" class="secondary">Обновить очередь</button></div>
-      <div class="reply-grid">
-        <div class="panel"><div class="panel-heading">Отзывы без ответа</div><div id="queue"></div><div id="paging"><button id="prev" class="text-btn">← Назад</button><span id="queue-page"></span><button id="next" class="text-btn">Дальше →</button></div></div>
-        <div class="panel" id="reply-detail"><p class="empty">Выберите отзыв.</p></div>
-      </div>
-      <p id="reply-status" class="muted" role="status"></p>
-    </section>
+    <section id="trend" class="page" hidden></section>
+    <section id="reply" class="page" hidden></section>
   </main>
+  <dialog id="details" aria-labelledby="details-title"></dialog>
+  <dialog id="choice" aria-label="Фильтр"></dialog>
 </body>
 </html>

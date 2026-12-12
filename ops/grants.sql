@@ -10,6 +10,7 @@ GRANT SELECT ON mart.pipeline_quality TO afexport;
 GRANT SELECT ON mart.models,mart.tags,mart.reviews,mart.daily_models,mart.daily_tags,
     mart.refresh_status,mart.reply_inputs TO afweb;
 GRANT SELECT,INSERT,UPDATE ON ai.reply_drafts TO afweb;
+GRANT SELECT,UPDATE ON ai.reply_settings TO afweb;
 GRANT USAGE ON SCHEMA raw,ref,mart TO afexport;
 GRANT SELECT ON raw.wb_reviews,raw.sheet_snapshots,ref.sync_state,ref.products,ref.tags,
     mart.daily_models,mart.daily_tags,mart.refresh_status TO afexport;

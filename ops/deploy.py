@@ -44,13 +44,16 @@ def provision_secrets(sheets_only=False):
 def publish(app_only=False):
     files = sorted([*ROOT.glob("app/*.py"), *ROOT.glob("dags/*.py"), *ROOT.glob("sql/*.sql"),
                     *ROOT.glob("web/*.html"), *ROOT.glob("web/*.css"), *ROOT.glob("web/*.js"),
+                    *ROOT.glob("web/*.woff2"), ROOT / "web/Inter-OFL.txt",
                     *ROOT.glob("ops/*.sh"), *ROOT.glob("ops/*.sql"), ROOT / "ops/accounts.py", ROOT / "ops/requirements.txt"])
     digest = hashlib.sha256()
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as tar:
         for path in files:
             name = path.relative_to(ROOT).as_posix()
-            data = path.read_bytes().replace(b"\r\n", b"\n")
+            data = path.read_bytes()
+            if path.suffix != ".woff2":
+                data = data.replace(b"\r\n", b"\n")
             digest.update(name.encode() + b"\0" + data)
             entry = tarfile.TarInfo(name)
             entry.mtime = int(path.stat().st_mtime)

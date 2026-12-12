@@ -3,21 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f6">
+  <meta name="theme-color" content="#f5f7fb">
   <title>Вход · Adam Frost</title>
+  <link rel="stylesheet" href="/assets/base.css">
   <link rel="stylesheet" href="/assets/login.css">
 </head>
 <body>
-  <header><span class="brand">ADAM FROST</span><span class="division">Аналитика отзывов</span></header>
   <main>
-    <h1>Вход в аналитику</h1>
+    <span class="identity"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#5046e5"/><path d="m5 30 14-23 7 11-3 5-4-6-8 13Z" fill="white"/><path d="m15 30 11-18 10 18h-6l-4-8-5 8Z" fill="#b9ccff"/></svg>Adam Frost</span>
     <form method="post" action="/login">
+      <h1>Вход в аналитику</h1>
+      <p>Отзывы покупателей Wildberries</p>
       <!--login-error-->
       <label for="username">Логин</label>
       <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
       <label for="password">Пароль</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">Войти</button>
+      <button type="submit">Войти <svg viewBox="0 0 24 24" width="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
     </form>
   </main>
 </body>

@@ -6,6 +6,7 @@ import secrets
 import time
 from datetime import date, datetime
 from pathlib import Path
+from typing import Literal
 from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
@@ -17,6 +18,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 from app.ai import DraftConflict, MissingReview, ModelUnavailable, write_draft
+from app.reply_settings import ReplyOptions, SettingsRequest, read_settings, save_settings
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -94,7 +96,9 @@ async def protect(request: Request, call_next):
         request.state.role, basic = authenticate(request, accounts)
         path = request.url.path
         form_action = path in {"/login", "/logout"}
-        public = form_action or (path == "/assets/login.css" and request.method in {"GET", "HEAD"})
+        login_assets = {"/assets/login.css", "/assets/base.css", "/assets/inter-cyrillic.woff2",
+                        "/assets/inter-latin.woff2", "/assets/Inter-OFL.txt"}
+        public = form_action or (path in login_assets and request.method in {"GET", "HEAD"})
         mutating = request.method not in {"GET", "HEAD", "OPTIONS"}
         content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         required_type = "application/x-www-form-urlencoded" if form_action else "application/json"
@@ -196,7 +200,8 @@ def dashboard(request: Request, start: date | None = None, end: date | None = No
         models = db.execute("SELECT model_id, model_name FROM mart.models ORDER BY model_name").fetchall()
         tags = db.execute("SELECT tag_name, description, sentiment FROM mart.tags ORDER BY sentiment DESC, tag_name").fetchall()
         daily = db.execute(
-            """SELECT day, model_id, total_reviews, tagged_reviews, processed_reviews FROM mart.daily_models
+            """SELECT day, model_id, total_reviews, tagged_reviews, processed_reviews,
+                      rating_sum, rated_reviews, critical_reviews FROM mart.dashboard_daily
                WHERE day BETWEEN %s AND %s ORDER BY day, model_id""", (start, end),
         ).fetchall()
         tag_daily = db.execute(
@@ -208,20 +213,68 @@ def dashboard(request: Request, start: date | None = None, end: date | None = No
             "tag_daily": tag_daily, "status": status, "can_edit": request.state.role == "admin"}
 
 
-@app.get("/api/replies")
-def replies(request: Request, offset: int = Query(0, ge=0), model_id: str | None = None):
+@app.get("/api/reply-settings")
+def reply_settings(request: Request):
+    if request.state.role != "admin":
+        raise HTTPException(403, "Настройки доступны только администратору.")
     with web_db() as db:
+        return {"settings": read_settings(db), "defaults": ReplyOptions().model_dump()}
+
+
+@app.put("/api/reply-settings")
+def update_reply_settings(request: Request, options: SettingsRequest):
+    if request.state.role != "admin":
+        raise HTTPException(403, "Настройки доступны только администратору.")
+    with web_db() as db:
+        saved = save_settings(db, options)
+        if not saved:
+            raise HTTPException(409, "Настройки уже изменились. Откройте их заново.")
+        return {"settings": saved, "defaults": ReplyOptions().model_dump()}
+
+
+@app.get("/api/replies")
+def replies(request: Request, offset: int = Query(0, ge=0, le=2147483647),
+            model_id: str | None = None, rating: int | None = Query(None, ge=1, le=5),
+            q: str = Query("", max_length=160), with_text: bool = False,
+            status: Literal["all", "new", "draft", "review"] = "all"):
+    if "\x00" in q or (model_id and "\x00" in model_id):
+        raise HTTPException(422, "Уберите недопустимые символы из фильтра.")
+    # All filter values use bound parameters. The count uses the same snapshot
+    # as the page and stays accurate even after a queue has shrunk.
+    params = {"offset": offset, "model": model_id or None, "rating": rating,
+              "query": q.strip().lower().replace("ё", "е"), "with_text": with_text, "status": status}
+    selection = """
+        FROM mart.reply_inputs r
+        LEFT JOIN ai.reply_drafts d USING (feedback_id)
+        CROSS JOIN (SELECT revision FROM ai.reply_settings WHERE singleton) s
+        WHERE NOT r.has_answer AND (%(model)s::text IS NULL OR r.model_id=%(model)s)
+          AND (%(rating)s::int IS NULL OR r.rating=%(rating)s)
+          AND (NOT %(with_text)s OR concat(r.review_text,r.pros,r.cons) ~ '[^[:space:]]')
+          AND (%(query)s='' OR strpos(translate(
+                lower(concat_ws(' ',r.nm_id,r.model_name,r.product_name,r.review_text,r.pros,r.cons)),
+                'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё', 'абвгдеежзийклмнопрстуфхцчшщъыьэюяе'),
+                %(query)s)>0)
+          AND (%(status)s='all' OR (%(status)s='new' AND d.feedback_id IS NULL)
+            OR (%(status)s='draft' AND d.feedback_id IS NOT NULL)
+            OR (%(status)s='review' AND d.feedback_id IS NOT NULL AND
+                (d.needs_review OR d.input_hash <> r.input_hash OR
+                 (d.model <> 'editor' AND d.settings_revision IS DISTINCT FROM s.revision))))
+    """
+    with web_db() as db:
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        total = db.execute("SELECT count(*) AS n " + selection, params).fetchone()["n"]
         rows = db.execute(
             """SELECT r.feedback_id,r.nm_id,r.model_name,r.product_name,r.created_at,r.rating,
                       r.review_text,r.pros,r.cons,r.input_hash,d.body,d.needs_review,
                       COALESCE(d.revision,0) AS revision,d.updated_at,
-                      COALESCE(d.input_hash <> r.input_hash,false) AS stale
-               FROM mart.reply_inputs r LEFT JOIN ai.reply_drafts d USING (feedback_id)
-               WHERE NOT r.has_answer AND (%s::text IS NULL OR r.model_id=%s)
-               ORDER BY r.created_at DESC NULLS LAST,r.feedback_id LIMIT 26 OFFSET %s""",
-            (model_id, model_id, offset),
+                      COALESCE(d.input_hash <> r.input_hash,false) AS stale,
+                      COALESCE(d.model <> 'editor' AND d.settings_revision IS DISTINCT FROM s.revision,
+                               false) AS settings_changed """ + selection +
+            " ORDER BY r.created_at DESC NULLS LAST,r.feedback_id LIMIT 25 OFFSET %(offset)s",
+            params,
         ).fetchall()
-    return {"reviews": rows[:25], "has_more": len(rows) > 25, "can_edit": request.state.role == "admin"}
+    return {"reviews": rows, "total": total, "has_more": offset + len(rows) < total,
+            "can_edit": request.state.role == "admin"}
 
 
 class DraftRequest(BaseModel):
