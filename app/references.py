@@ -88,6 +88,8 @@ def parse_rows(source, rows):
                 record = (nm_id, model_id, model_name, row[3].strip(), row[4].strip())
             else:
                 name, description, tone, related = (row[i].strip() for i in indices)
+                if " ".join(name.casefold().split()) == "без текста":
+                    raise ValueError("Reserved service label")
                 if not name or not description:
                     raise ValueError
                 sentiment = {"положительная": "positive", "отрицательная": "negative"}[tone.casefold()]

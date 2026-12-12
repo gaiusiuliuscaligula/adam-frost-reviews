@@ -41,6 +41,12 @@
       <button class="af-btn" id="model-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="box"></i><span>Все модели</span><i data-ico="down"></i></button>
       <button class="af-btn" id="tag-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="tag"></i><span>Все теги</span><i data-ico="down"></i></button>
       <button class="af-link" id="reset" hidden><i data-ico="reset"></i>Сбросить</button>
+      <div id="text-scope" role="group" aria-label="Содержание отзывов" hidden>
+        <button data-scope="all" aria-pressed="true">Все отзывы <b id="count-all"></b></button>
+        <button data-scope="text" aria-pressed="false" title="Указан текст, достоинства или недостатки">С текстом <b id="count-text"></b></button>
+        <button data-scope="empty" aria-pressed="false" title="Служебный тег. Текст, достоинства и недостатки не заполнены"><i data-ico="tag"></i>Без текста <b id="count-empty"></b></button>
+        <button data-scope="untagged" aria-pressed="false" title="Текст обработан и пока не отнесён ни к одной теме">Текст без тегов <b id="count-untagged"></b></button>
+      </div>
       <div id="filter-update" role="status" hidden></div>
       <div id="processing" role="status" hidden></div>
     </div>

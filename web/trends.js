@@ -33,7 +33,8 @@
   const get = selector => root.querySelector(selector);
   const display = point => !point.d ? "—" : state.metric === "share"
     ? decimal.format(100 * point.n / point.d) + "%" : int.format(point.n);
-  const proportion = p => p.d ? `${int.format(p.n)} из ${int.format(p.d)}` : "Нет разметки";
+  const missing = () => inputs.volume ? (inputs.volume.scope==="empty" ? "Нет отзывов" : "Нет текстов") : "Нет разметки";
+  const proportion = p => p.d ? `${int.format(p.n)} из ${int.format(p.d)}` : missing();
   const score = p => state.metric === "share" ? (p.d ? 100 * p.n / p.d : 0) : p.n;
 
   function weekDates(start, end) {
@@ -64,7 +65,7 @@
     return {weeks, monday};
   }
 
-  function prepare({data, modelIds, tagNames}) {
+  function prepare({data, modelIds, tagNames, volume}) {
     const modelSet = new Set(modelIds.map(String));
     const tagSet = new Set(tagNames);
     const models = new Map(), tags = new Map();
@@ -76,14 +77,21 @@
       const id = t.tag_name;
       if (tagSet.has(id)) tags.set(id, {id, name: id, sentiment: t.sentiment, volume: 0, hits: 0});
     }
-    if (!models.size || !tags.size) return null;
+    if (!models.size || (!volume && !tags.size)) return null;
     const byModel = state.mode === "models", prefs = state[state.mode];
     const {weeks, monday} = weekDates(data.start, data.end);
     const inRange = row => row.day >= data.start && row.day <= data.end;
     const order = (a, b) => b.volume - a.volume || compareNames(a.name, b.name);
     const daily = data.daily.filter(row => inRange(row) && models.has(String(row.model_id)));
-    for (const row of daily) models.get(String(row.model_id)).volume += row.tagged_reviews;
-    const counts = data.tag_daily.filter(row => inRange(row)
+    const base = row => !volume ? row.tagged_reviews : volume.scope === "empty" ?
+      row.total_reviews : row.total_reviews - (row.empty_reviews ?? 0);
+    const hits = row => (volume.scope === "empty" ? row.empty_reviews : row.untagged_text_reviews) ?? 0;
+    for (const row of daily) {
+      const m = models.get(String(row.model_id));
+      m.volume += base(row);
+      if (volume) m.hits += hits(row);
+    }
+    const counts = volume ? [] : data.tag_daily.filter(row => inRange(row)
       && models.has(String(row.model_id)) && tags.has(row.tag_name));
     for (const row of counts) tags.get(row.tag_name).volume += row.tag_count;
 
@@ -114,8 +122,13 @@
     for (const row of daily) {
       const model = String(row.model_id);
       const add = line => {
-        line.points[weekIndex(row)].d += row.tagged_reviews;
-        line.d += row.tagged_reviews;
+        const point = line.points[weekIndex(row)];
+        point.d += base(row);
+        line.d += base(row);
+        if (volume) {
+          point.n += hits(row);
+          line.n += hits(row);
+        }
       };
       if (byModel && byId.has(model)) add(byId.get(model));
       if (!byModel && model === anchor.id) series.forEach(add);
@@ -423,11 +436,11 @@
       const cells = series.map(s => {
         const p = s.points[index];
         const heat = Math.round(18 * score(p) / max);
-        const title = p.d ? `${s.name} · ${proportion(p)}` : `${s.name} · нет размеченных отзывов`;
+        const title = `${s.name} · ${proportion(p)}`;
         return `<td style="--line:${s.color};--heat:${heat}%" title="${escape(title)}">
           <span class="tr-mobile"><span class="tr-dot"></span>${escape(s.name)}</span>
           <div class="tr-value"><strong>${display(p)}</strong>
-          <span>${!p.d ? "Нет разметки" : state.metric === "share" ? proportion(p)
+          <span>${!p.d ? missing() : state.metric === "share" ? proportion(p)
             : `Доля ${decimal.format(100 * p.n / p.d)}%`}</span></div>
         </td>`;
       });
@@ -446,7 +459,7 @@
       <tbody>${rows.join("")}</tbody></table>
     </div>
     <div class="tr-table-foot">
-      <span>Прочерк означает, что за неделю нет размеченных отзывов.</span>
+      <span>Прочерк означает, что за неделю нет ${inputs.volume ? (inputs.volume.scope==="empty" ? "отзывов" : "отзывов с текстом") : "размеченных отзывов"}.</span>
       ${pageCount > 1 ? `<div class="tr-pages">
         <span>${offset + 1}–${upper} из ${count}</span>
         <button type="button" data-tr-page="-1" aria-label="Предыдущая страница" ${state.page ? "" : "disabled"}>${icon("back")}</button>
@@ -463,17 +476,19 @@
     });
   }
 
-  function render({data, modelIds, tagNames, focusTag, focusModel, reset, explicitModels, explicitTags}) {
+  function render({data, modelIds, tagNames, focusTag, focusModel, reset, explicitModels, explicitTags, volume}) {
     root = document.getElementById("trend");
     if (!root || !data) return;
     closeMenu();
     resizeObserver?.disconnect();
-    if (reset || !inputs) {
-      state.mode = modelIds.length === 1 && tagNames.length > 1 ? "tags" : "models";
+    if (reset || !inputs || inputs.volume?.scope !== volume?.scope) {
+      state.mode = !volume && modelIds.length === 1 && tagNames.length > 1 ? "tags" : "models";
+      if (inputs?.volume?.scope !== volume?.scope) state.metric = volume ? "count" : "share";
       state.models = {...settings(), together: !!explicitModels};
       state.tags = {...settings(), together: !!explicitTags};
       state.page = 0;
     }
+    if (volume && focusModel) state.models = {...settings(),focus:focusModel};
     if (focusTag && tagNames.includes(focusTag)) {
       state.mode = "models";
       state.models = {...settings(), together: !!explicitModels, anchor: focusTag, focus: focusModel || null};
@@ -488,10 +503,10 @@
       state.tags.selected = kept.length ? kept : null;
     }
     if (inputs?.data.start !== data.start || inputs?.data.end !== data.end) state.page = 0;
-    inputs = {data, modelIds, tagNames};
+    inputs = {data, modelIds, tagNames, volume};
     current = prepare(inputs);
     if (!current) {
-      root.innerHTML = `<div class="tr-card tr-empty">${icon("graph")}Выберите хотя бы одну модель и один тег в фильтрах.</div>`;
+      root.innerHTML = `<div class="tr-card tr-empty">${icon("graph")}Выберите хотя бы одну модель${volume?"":" и один тег"} в фильтрах.</div>`;
       return;
     }
     const {byModel, series, anchor, options, selected, offset} = current;
@@ -500,21 +515,21 @@
     const hasData = series.some(s => s.d > 0);
     const noun = byModel ? "Модели" : "Теги";
     const subject = byModel ? "Тег" : "Модель";
-    const title = share ? "Доля в размеченных отзывах" : "Отзывы с тегом";
-    const explanation = byModel
+    const title = volume ? volume.title : share ? "Доля в размеченных отзывах" : "Отзывы с тегом";
+    const explanation = volume ? `По моделям за каждую неделю · Доля от ${volume.base}` : byModel
       ? `Тег «${escape(anchor.name)}» по моделям за каждую неделю`
       : `Модель «${escape(anchor.name)}» по тегам за каждую неделю`;
     root.innerHTML = `<section class="tr-card" aria-label="Сравнение по неделям">
       <div class="tr-tools">
-        <div class="tr-segment" role="group" aria-label="Вид сравнения">
+        ${volume ? `<h2>${icon("models")} Сравнение моделей</h2>` : `<div class="tr-segment" role="group" aria-label="Вид сравнения">
           <button type="button" data-tr-mode="models" aria-pressed="${byModel}">${icon("models")}Сравнить модели</button>
           <button type="button" data-tr-mode="tags" aria-pressed="${!byModel}">${icon("tags")}Сравнить теги</button>
-        </div>
+        </div>`}
         <div class="tr-filters">
-          <div class="tr-picker">
+          ${volume ? "" : `<div class="tr-picker">
             <button type="button" data-tr-anchor class="tr-select" aria-expanded="false">
               <span>${subject}</span><b>${escape(anchor.name)}</b>${icon("chevron")}</button>
-          </div>
+          </div>`}
           <div class="tr-picker">
             <button type="button" data-tr-series class="tr-select" aria-expanded="false">
               <span>${noun}</span><b>${int.format(selected.length)} из ${int.format(options.length)}</b>${icon("chevron")}</button>
@@ -540,12 +555,12 @@
       <div class="tr-body">
         ${hasData ? `<div class="tr-plot" tabindex="0" role="group"
           aria-label="${title}. Стрелки влево и вправо выбирают неделю. Все значения доступны в таблице ниже."></div>`
-          : `<div class="tr-empty">${icon("graph")}Нет разметки для показанных линий за этот период.</div>`}
+          : `<div class="tr-empty">${icon("graph")}${missing()} для показанных линий за этот период.</div>`}
         <div class="tr-legend${series.length > groupSize ? " tr-many" : ""}"></div>
       </div>
     </section>
     ${hasData ? '<section class="tr-card tr-table" aria-label="Данные по неделям"></section>' : ""}`;
-    get("[data-tr-anchor]").onclick = e => showMenu(e.currentTarget, false);
+    if (!volume) get("[data-tr-anchor]").onclick = e => showMenu(e.currentTarget, false);
     get("[data-tr-series]").onclick = e => showMenu(e.currentTarget, true);
     root.querySelectorAll("[data-group]").forEach(btn => {
       btn.onclick = () => {

@@ -17,6 +17,12 @@ from app import ai, quality, references, wb
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def schema_sql():
+    ddl = [f.read_text(encoding="utf8") for f in sorted((ROOT / "sql").glob("*.sql"))]
+    grants = (ROOT / "ops/grants.sql").read_text(encoding="utf8")
+    return [*ddl, grants.replace("ON DATABASE adam_frost", "ON DATABASE postgres")]
+
+
 @contextmanager
 def offline_database():
     """Run SQL in one disposable cluster, without network listeners or credentials."""
@@ -46,10 +52,7 @@ def offline_database():
 
         roles = ("afweb", "afagent", "afingest", "afexport", "af_manager", "af_reviewer")
         schema = [f"CREATE ROLE {role};" for role in roles]
-        schema += [f.read_text(encoding="utf8") for f in sorted((ROOT / "sql").glob("*.sql"))]
-        grants = (ROOT / "ops/grants.sql").read_text(encoding="utf8")
-        schema.append(grants.replace("ON DATABASE adam_frost", "ON DATABASE postgres"))
-        run(schema)
+        run(schema + schema_sql())
         yield run
 
 
@@ -184,6 +187,61 @@ class PipelineTest(unittest.TestCase):
                 previous = current
 
     @unittest.skipUnless(os.getenv("AF_TEST_PG_BIN"), "Requires local PostgreSQL binaries")
+    def test_service_label_and_partial_text_coverage(self):
+        setup = r"""
+            SET TIME ZONE 'UTC';
+            INSERT INTO ref.products VALUES (101,'1','Парка','1','Синий');
+            INSERT INTO ref.tags VALUES ('A','a','positive',true);
+            INSERT INTO raw.sheet_snapshots VALUES ('tags','h','test',1,'[]');
+            INSERT INTO ref.sync_state VALUES ('tags','h','v1',now(),now());
+            INSERT INTO raw.wb_reviews(feedback_id,nm_id,created_at,payload) VALUES
+              ('empty',101,'2026-01-01','{"text":" \t\n","pros":"\u00a0","cons":"\u202f","productValuation":5}'),
+              ('empty_pending',101,'2026-01-01','{"text":null,"photoLinks":[{}]}'),
+              ('tagged',101,'2026-01-01','{"pros":"A","productValuation":4}'),
+              ('untagged',101,'2026-01-01','{"cons":"?","productValuation":2}'),
+              ('pending',101,'2026-01-01','{"text":"A","productValuation":3}');
+            INSERT INTO ai.classifications(feedback_id,input_hash,tag_names,model)
+            SELECT feedback_id,input_hash,
+                   CASE WHEN feedback_id='tagged' THEN '{A}'::text[] ELSE '{}'::text[] END,'test'
+            FROM mart.tag_inputs WHERE feedback_id IN ('empty','tagged','untagged');
+        """
+        checks = """
+            SELECT
+               (SELECT count(*) FROM mart.review_labels) AS labels,
+               (SELECT count(*) FROM mart.review_labels WHERE is_service AND sentiment IS NULL
+                     AND tag_name='Без текста' AND feedback_id IN ('empty','empty_pending')) AS service,
+               (SELECT count(*) FROM mart.review_tags) AS topics,
+               (SELECT count(*) FROM mart.tags) AS dictionary,
+               (SELECT count(*) FROM mart.reviews WHERE has_text=(service_tag IS NULL)) AS consistent,
+               (SELECT count(*) FROM mart.reviews WHERE NOT has_text) AS empty,
+               (SELECT row_to_json(d) FROM mart.dashboard_daily d) AS daily
+        """
+        with offline_database() as run:
+            result = run([setup, "SET ROLE af_reviewer; BEGIN READ ONLY;"], checks)
+            # A repeated migration must retain grants and not reset classifications.
+            self.assertEqual(run([*schema_sql(), "SET ROLE af_reviewer;"], checks), result)
+            self.assertEqual(result.pop("daily"), dict(
+                day="2026-01-01", model_id="1", total_reviews=5, tagged_reviews=1, processed_reviews=3,
+                rating_sum=14, rated_reviews=4, critical_reviews=0, empty_reviews=2,
+                empty_rating_sum=5, empty_rated_reviews=1, empty_processed_reviews=1,
+                untagged_text_reviews=1, untagged_text_rating_sum=2, untagged_text_rated_reviews=1))
+            self.assertEqual(result, dict(labels=3, service=2, topics=1, dictionary=1, consistent=5, empty=2))
+            reply = run(["SET ROLE afweb;"], """
+                SELECT count(*) AS total, count(*) FILTER (WHERE NOT has_text) AS empty,
+                       count(*) FILTER (WHERE has_photo AND NOT has_text) AS photo_only
+                FROM mart.reply_queue
+            """)
+            self.assertEqual(reply, dict(total=5, empty=2, photo_only=1))
+            changed = run(["""
+                UPDATE raw.wb_reviews SET payload=payload || '{"pros":"A"}' WHERE feedback_id='empty';
+                SET ROLE af_reviewer;
+            """], checks)
+            self.assertEqual(changed["service"], 1)
+            self.assertEqual(changed["daily"]["empty_rating_sum"], 0)
+            self.assertEqual(changed["daily"]["empty_processed_reviews"], 0)
+            self.assertEqual(changed["daily"]["untagged_text_reviews"], 1)
+
+    @unittest.skipUnless(os.getenv("AF_TEST_PG_BIN"), "Requires local PostgreSQL binaries")
     @patch("app.ai.psycopg.connect")
     def test_two_passes_and_read_only_checks(self, connect):
         # Capture production SQL without a network connection. Execute the two
@@ -204,7 +262,7 @@ class PipelineTest(unittest.TestCase):
             dict(id="a", productDetails={"nmId": 101}, createdDate="2026-01-01T20:59:59Z",
                  text="Парка", pros="A", cons="B C", productValuation=4),
             dict(id="b", productDetails={"nmId": 102}, createdDate="2026-01-01T21:00:00Z",
-                 text=" ", productValuation=5),
+                 text=" \n\u00a0", pros="\t", cons="\u202f", productValuation=5),
             dict(id="c", productDetails={"nmId": 102}, createdDate="2026-01-02T11:00:00Z",
                  text="Без подходящего тега", productValuation=2),
             dict(id="d", productDetails={"nmId": 102}, createdDate="2026-01-02T12:00:00Z",
@@ -241,6 +299,7 @@ class PipelineTest(unittest.TestCase):
                    OR has_table_privilege('ai.classifications','INSERT,UPDATE,DELETE,TRUNCATE')
                    OR has_table_privilege('ref.products','INSERT,UPDATE,DELETE,TRUNCATE')
                    OR has_table_privilege('ref.tags','INSERT,UPDATE,DELETE,TRUNCATE')
+                   OR has_table_privilege('mart.review_labels','INSERT,UPDATE,DELETE')
                    OR has_table_privilege('ai.reply_settings','SELECT')
                 THEN RAISE EXCEPTION 'unexpected reviewer grants'; END IF;
             END $$;
@@ -253,11 +312,13 @@ class PipelineTest(unittest.TestCase):
             "bool_and(raw_reviews=5 AND reviews=4 AND pending=0 AND review_tags=4)",
             "bool_and(duplicate_reviews+duplicate_classifications+duplicate_stored_tags+duplicate_visible_tags=0)",
             "count(*)=2 AND bool_and(total_reviews=4 AND tagged_reviews=2 AND critical_reviews=1 "
-            "AND critical_pct=50 AND average_rating=4 AND coverage_pct=50)",
+            "AND critical_pct=50 AND average_rating=4 AND coverage_pct=50 AND text_reviews=3 "
+            "AND empty_reviews=1 AND untagged_text_reviews=1 AND text_coverage_pct=66.7)",
             "count(*)=3 AND bool_and(tagged_reviews=2 AND share_pct=CASE tag_name WHEN 'A' THEN 100 ELSE 50 END)",
             "count(*) FILTER (WHERE tag_name IN ('B','C') AND share_pct=50 AND tagged_reviews=2)=1",
             "count(*)=0",
-            "count(*)=4 AND count(*) FILTER (WHERE classification='Без подходящих тегов')=1",
+            "count(*)=4 AND count(*) FILTER (WHERE classification='Без подходящих тегов' AND has_text)=1 "
+            "AND count(*) FILTER (WHERE service_tag='Без текста' AND NOT has_text AND classification_complete)=1",
         ]
         self.assertEqual(len(queries), len(expected))
         for n, (query, condition) in enumerate(zip(queries, expected), 1):

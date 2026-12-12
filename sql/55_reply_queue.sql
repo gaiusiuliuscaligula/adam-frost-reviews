@@ -10,7 +10,7 @@ SELECT r.feedback_id, r.nm_id, r.model_id, r.model_name, r.product_name,
                 w.payload->'photoLinks' <> '[]'::jsonb, false) AS has_photo,
        coalesce(jsonb_typeof(w.payload->'video') = 'object' AND
                 w.payload->'video' <> '{}'::jsonb, false) AS has_video,
-       concat(w.payload->>'text', w.payload->>'pros', w.payload->>'cons') ~ '[^[:space:]]' AS has_text,
+       mart.has_review_text(w.payload->>'text', w.payload->>'pros', w.payload->>'cons') AS has_text,
        -- WB does not identify which service sent a reply. Only compare text.
        CASE WHEN r.has_answer AND d.body IS NOT NULL THEN
             btrim(regexp_replace(w.payload #>> '{answer,text}', '[[:space:]]+', ' ', 'g')) =

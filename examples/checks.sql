@@ -29,13 +29,19 @@ SELECT
 
 -- 4. Карточки «Сводки». Первая строка — итоги сразу по всем моделям.
 -- Считаем по отзывам, чтобы два отрицательных тега не удвоили число жалоб.
--- Пустой текст входит в total_reviews, а отсутствие оценки не понижает среднюю.
+-- coverage_pct — доля отзывов с темами среди всех, text_coverage_pct — среди отзывов с текстом.
+-- «Без текста» входит в общее число и среднюю оценку, если она есть.
+-- В untagged_text_reviews входят только обработанные тексты без тематических тегов.
 WITH period AS (
   SELECT ((now() AT TIME ZONE 'Europe/Moscow')::date - interval '3 months')::date AS since,
          (now() AT TIME ZONE 'Europe/Moscow')::date AS until
 ), stats AS (
   SELECT r.model_id, count(*) AS total,
          count(*) FILTER (WHERE r.classification_complete) AS processed,
+         count(*) FILTER (WHERE r.has_text) AS with_text,
+         count(*) FILTER (WHERE NOT r.has_text) AS without_text,
+         count(*) FILTER (WHERE r.has_text AND r.classification_complete
+                          AND cardinality(r.tag_names) = 0) AS untagged_text,
          count(*) FILTER (WHERE cardinality(r.tag_names) > 0) AS tagged,
          count(*) FILTER (WHERE r.tag_names && ARRAY(
            SELECT tag_name FROM mart.tags WHERE sentiment = 'negative'
@@ -49,8 +55,12 @@ WITH period AS (
 SELECT CASE WHEN grouping(m.model_id) = 1 THEN 'Все модели' ELSE m.model_name END AS model,
        coalesce(sum(s.total), 0) AS total_reviews,
        coalesce(sum(s.processed), 0) AS processed_reviews,
+       coalesce(sum(s.with_text), 0) AS text_reviews,
+       coalesce(sum(s.without_text), 0) AS empty_reviews,
+       coalesce(sum(s.untagged_text), 0) AS untagged_text_reviews,
        coalesce(sum(s.tagged), 0) AS tagged_reviews,
        round(100.0 * sum(s.tagged) / nullif(sum(s.total), 0), 1) AS coverage_pct,
+       round(100.0 * sum(s.tagged) / nullif(sum(s.with_text), 0), 1) AS text_coverage_pct,
        coalesce(sum(s.critical), 0) AS critical_reviews,
        round(100.0 * sum(s.critical) / nullif(sum(s.tagged), 0), 1) AS critical_pct,
        coalesce(sum(s.rated), 0) AS rated_reviews,
@@ -135,13 +145,17 @@ ORDER BY day, model_id, tag_name;
 
 -- 8. Проверка разметки по тексту, плюсам и минусам, включая отзывы без тегов.
 -- Для точечной проверки добавьте WHERE r.feedback_id = 'ID отзыва' перед ORDER BY.
+-- Для отбора «Без текста» добавьте WHERE NOT r.has_text.
+-- Для текстов без тем добавьте WHERE r.has_text AND r.classification_complete AND cardinality(r.tag_names) = 0.
+-- Представление mart.review_labels содержит и тематические, и служебные метки.
 -- Тексты предназначены для просмотра в личном кабинете проверяющего.
 SELECT r.feedback_id, r.nm_id, r.model_id, r.model_name,
        r.created_at AT TIME ZONE 'Europe/Moscow' AS created_msk,
-       s.rating, s.review_text, s.pros, s.cons, r.tag_names,
-       CASE WHEN NOT r.classification_complete THEN 'В очереди'
+       s.rating, s.review_text, s.pros, s.cons, r.has_text, r.service_tag,
+       r.tag_names, r.classification_complete,
+       CASE WHEN NOT r.has_text THEN r.service_tag
+            WHEN NOT r.classification_complete THEN 'В очереди'
             WHEN cardinality(r.tag_names) > 0 THEN 'Есть теги'
-            WHEN concat(s.review_text, s.pros, s.cons) !~ '[^[:space:]]' THEN 'Без текста'
             ELSE 'Без подходящих тегов' END AS classification
 FROM mart.reviews AS r JOIN mart.review_source AS s USING (feedback_id)
 ORDER BY r.created_at DESC NULLS LAST, r.feedback_id

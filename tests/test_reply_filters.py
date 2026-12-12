@@ -148,14 +148,22 @@ class ReplyFiltersTest(unittest.TestCase):
         statements.append(grants.replace("ON DATABASE adam_frost", "ON DATABASE postgres"))
         statements.append("""
             INSERT INTO ref.products VALUES (101,'1','Пальто','1','Синий'),(102,'2','Куртка','2','Белый');
+            INSERT INTO ref.tags VALUES ('Похвала', 'Общая оценка', 'positive', false);
+            INSERT INTO raw.sheet_snapshots(source,content_hash,spreadsheet_id,sheet_gid,rows)
+                VALUES ('tags','snapshot','test',0,'[]');
+            INSERT INTO ref.sync_state VALUES ('tags','snapshot','current',now(),now());
             INSERT INTO raw.wb_reviews(feedback_id,nm_id,created_at,payload) VALUES
               ('a',101,'2026-01-01 20:59:59+00','{"productValuation":5,"text":"Хорошо","photoLinks":[{}]}'),
               ('b',101,'2026-01-01 21:00:00+00','{"productValuation":3,"pros":"Ткань","video":{"id":1},
                 "answer":{"text":"Добрый день","state":"wbRu"}}'),
-              ('c',101,'2026-01-02 20:59:59.999+00','{"productValuation":4,"text":" ","photoLinks":[],"video":{},
+              ('c',101,'2026-01-02 20:59:59.999+00','{"productValuation":4,"text":" \\u00a0\\n ","photoLinks":[],"video":{},
                 "answer":{"text":"Напишите user@example.org","state":"rejectedAntispam"}}'),
               ('d',102,'2026-01-02 21:00:00+00','{"productValuation":1,"cons":"Размер"}'),
               ('e',102,'2026-01-02 21:01:00+00','{"productValuation":2,"answer":{"text":"Спасибо","state":"wbRu"}}');
+            INSERT INTO ai.classifications(feedback_id,input_hash,tag_names,model)
+                SELECT feedback_id, CASE WHEN feedback_id='d' THEN 'old' ELSE input_hash END,
+                       CASE WHEN feedback_id='a' THEN ARRAY['Похвала'] ELSE '{}'::text[] END, 'test'
+                FROM mart.tag_inputs WHERE feedback_id <> 'e';
             INSERT INTO ai.reply_drafts(feedback_id,input_hash,body,model) VALUES
               ('b','old',' Добрый   день ','test'),('d','old','Сожалеем.','editor'),('e','old','Благодарим','editor');
             SET ROLE afweb;
@@ -175,6 +183,11 @@ class ReplyFiltersTest(unittest.TestCase):
             ("", dict(q="user@example.org", answer="all")), ("a", dict(model_id="1")), ("a", dict(rating=5)),
             ("ce", dict(answer="all", content="empty", sort="oldest")), ("ba", dict(answer="all", content="media")),
             ("dba", dict(answer="all", content="text")), ("d", dict(status="review", answer="all")),
+            # Only "b" has a current, completed classification without a topic and nonblank text.
+            ("b", dict(answer="all", content="untagged")), ("", dict(content="untagged")),
+            ("b", dict(answer="answered", content="untagged", q="ткань", start=day, end=day)),
+            ("", dict(answer="all", content="untagged", rating=1)),
+            ("", dict(answer="all", content="empty", with_text=True)),
             ("a", dict(status="new")), ("edb", dict(status="draft", answer="all")),
             ("cb", dict(start=day, end=day, answer="all")), ("debca", dict(answer="all", sort="low")),
             ("acbed", dict(answer="all", sort="high")),
@@ -190,6 +203,17 @@ class ReplyFiltersTest(unittest.TestCase):
                     THEN RAISE EXCEPTION 'filter case {index}'; END IF;
                 END $$;
             """)
+            if params == {"answer": "all"}:
+                statements.append(f"""
+                    DO $$ BEGIN
+                        IF (SELECT count(*) FROM ({query}) q WHERE
+                             has_text IS DISTINCT FROM (feedback_id IN ('a','b','d'))
+                          OR service_tag IS DISTINCT FROM CASE WHEN feedback_id IN ('c','e') THEN 'Без текста' END
+                          OR classification_complete IS DISTINCT FROM (feedback_id IN ('a','b','c'))
+                          OR tag_names IS DISTINCT FROM CASE WHEN feedback_id='a' THEN ARRAY['Похвала'] ELSE '{{}}'::text[] END
+                        ) <> 0 THEN RAISE EXCEPTION 'reply tag and text metadata'; END IF;
+                    END $$;
+                """)
         statements.extend(automation_checks())
         statements.extend(publication_checks())
         statements.append("SELECT 'queue_checks_passed';")

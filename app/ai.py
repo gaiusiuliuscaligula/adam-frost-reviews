@@ -11,8 +11,7 @@ import psycopg
 import requests
 from psycopg.rows import dict_row
 
-
-from app import tagging
+from app import tag_check, tagging
 
 
 class ModelUnavailable(RuntimeError):
@@ -78,8 +77,16 @@ def classify_rows(tags, rows):
     result = [[] for _ in rows]
     if inputs:
         output = tagging.classify(tags, inputs, completion, InvalidModelOutput)
+        check = {}
         for key, names in output.items():
-            result[int(key[1:])] = tagging.reconcile(names, inputs[key], tags)
+            labels = tagging.reconcile(names, inputs[key], tags)
+            result[int(key[1:])] = labels
+            if tag_check.needs_review(labels, inputs[key]):
+                check[key] = inputs[key]
+        if check:
+            extra = tag_check.supported(tags, check, completion, InvalidModelOutput)
+            for key, names in extra.items():
+                result[int(key[1:])] = tag_check.merge(output[key], names, inputs[key], tags)
     return result
 
 
@@ -106,7 +113,7 @@ def prepare_pending():
         db.execute("SELECT pg_advisory_xact_lock(73106410)")
         return db.execute("""
             WITH queue AS MATERIALIZED (
-                SELECT feedback_id, input_hash, concat(review_text,pros,cons) !~ '[^[:space:]]' AS blank
+                SELECT feedback_id, input_hash, NOT mart.has_review_text(review_text,pros,cons) AS blank
                 FROM mart.tag_queue
             ), removed AS (
                 DELETE FROM ai.classification_stage s
@@ -134,9 +141,9 @@ def prepare_pending():
 def classify_pending():
     batch_size = max(1, min(int(os.getenv("TAG_BATCH_SIZE", "8")), 20))
     remaining = max(1, int(os.getenv("TAG_RUN_LIMIT", "160")))
-    # Leave room for the final request (8 s connect + 90 s read) and staging
-    # before the service manager stops this task after eight minutes.
-    stop_at = time.monotonic() + 350
+    # Reserve 160 seconds for two model requests (90 + 40 s plus connections)
+    # and staging before the service manager stops this task after eight minutes.
+    stop_at = time.monotonic() + 320
     count = 0
     failed = []
     with psycopg.connect(os.environ["AGENT_DATABASE_URL"], autocommit=True, row_factory=dict_row) as db:

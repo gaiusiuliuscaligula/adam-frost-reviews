@@ -193,7 +193,8 @@
   .tr-table tr > th:first-child { width: 152px; }
 }
 @container weekly (max-width: 770px) {
-  .tr-tools { flex-direction: column; align-items: stretch; gap: 12px; }
+  .tr-tools { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; }
+  .tr-tools .tr-segment, .tr-tools .tr-filters { min-width: 0; max-width: 100%; }
   .tr-filters .tr-picker:first-child, .tr-segment button { flex: 1; }
   .tr-select { max-width: none; }
   .tr-tools, .tr-heading, .tr-table-top, .tr-table-foot { padding: 16px; }

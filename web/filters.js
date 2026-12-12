@@ -27,7 +27,7 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
         (models?"Модели · ":"Теги · ")+selected.length;
       style(k,label,sel!==null);
     }
-    $("reset").hidden=!(state.custom||state.model||state.tag);
+    $("reset").hidden=!(state.custom||state.model||state.tag||state.scope&&state.scope!=="all");
     if(box.open&&box.className==="af-pick")syncPick?.();
   }
   function position(){

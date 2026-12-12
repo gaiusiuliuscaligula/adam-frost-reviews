@@ -27,6 +27,17 @@ SELECT DISTINCT model_id, model_name FROM ref.products;
 CREATE OR REPLACE VIEW mart.tags AS
 SELECT tag_name, description, sentiment, model_related FROM ref.tags;
 
+-- Match Python str.strip() independently of the database locale. In particular
+-- a non-breaking space or a line break is not buyer-provided text.
+CREATE OR REPLACE FUNCTION mart.has_review_text(review_text text, pros text, cons text)
+RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT btrim(
+        coalesce(review_text, '') || coalesce(pros, '') || coalesce(cons, ''),
+        U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680'
+        || U&'\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'
+    ) <> ''
+$$;
+
 CREATE OR REPLACE VIEW mart.review_source AS
 SELECT w.feedback_id, w.nm_id, p.model_id, p.model_name,
        coalesce(nullif(btrim(w.payload #>> '{productDetails,productName}'), ''), p.model_name) AS product_name,
@@ -36,7 +47,8 @@ SELECT w.feedback_id, w.nm_id, p.model_id, p.model_name,
        mart.review_text(w.payload->>'text') AS review_text,
        mart.review_text(w.payload->>'pros') AS pros,
        mart.review_text(w.payload->>'cons') AS cons,
-       length(btrim(coalesce(w.payload #>> '{answer,text}', ''))) > 0 AS has_answer
+       length(btrim(coalesce(w.payload #>> '{answer,text}', ''))) > 0 AS has_answer,
+       mart.has_review_text(w.payload->>'text', w.payload->>'pros', w.payload->>'cons') AS has_text
 FROM raw.wb_reviews w JOIN ref.products p ON p.nm_id = w.nm_id;
 
 CREATE OR REPLACE FUNCTION mart.tag_input_hash(review_text text, pros text, cons text, dictionary_hash text)
@@ -67,15 +79,22 @@ FROM mart.review_source r;
 
 CREATE OR REPLACE VIEW mart.reviews AS
 SELECT r.feedback_id, r.nm_id, r.model_id, r.model_name, r.created_at,
-       ARRAY(
+       CASE WHEN r.has_text THEN ARRAY(
           SELECT DISTINCT tag.tag_name FROM ref.tags tag WHERE tag.tag_name = ANY(c.tag_names)
           ORDER BY tag.tag_name
-       ) AS tag_names,
-       c.feedback_id IS NOT NULL AS classification_complete
+       ) ELSE '{}'::text[] END AS tag_names,
+       c.feedback_id IS NOT NULL AS classification_complete,
+       r.has_text,
+       CASE WHEN NOT r.has_text THEN 'Без текста' END AS service_tag
 FROM mart.review_source r
 LEFT JOIN ref.sync_state s ON s.source = 'tags'
 LEFT JOIN ai.classifications c ON c.feedback_id = r.feedback_id AND
     c.input_hash = mart.tag_input_hash(r.review_text, r.pros, r.cons, s.normalized_hash);
+
+COMMENT ON COLUMN mart.reviews.tag_names IS
+    'Только актуальные тематические теги из справочника. Охват и доли тем считаются по этому массиву.';
+COMMENT ON COLUMN mart.reviews.service_tag IS
+    'Служебная метка «Без текста» при отсутствии текста, достоинств и недостатков. Вычисляется сразу, независимо от очереди ИИ.';
 
 CREATE OR REPLACE VIEW mart.daily_models AS
 SELECT (created_at AT TIME ZONE 'Europe/Moscow')::date AS day, model_id, model_name,

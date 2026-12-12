@@ -26,7 +26,10 @@ async function dashboard(initial) {
   let response = initial;
   const ui = {
     URLSearchParams, console: {error: e => errors.push(e)}, location: {hash: ""},
-    document: {getElementById: get, querySelectorAll: () => [], addEventListener() {}},
+    Blob, URL:{createObjectURL(blob){ui.csv=blob;return "blob:demo"}},
+    setTimeout(){},
+    document: {getElementById: get, querySelectorAll: () => [], addEventListener() {},
+      body:{append(){}},createElement:()=>({click(){},remove(){}})},
     addEventListener() {}, setInterval(fn, ms) { ui.tick=fn; ui.interval=ms; },
     makeFilters({state, load, redraw}) {
       ui.filter = options => {
@@ -65,6 +68,57 @@ test("selected range replaces all KPI values, including periods shorter than 24 
       assert.doesNotMatch(get("metrics").innerHTML, /NaN|Infinity/);
     }
   }
+});
+
+test("content filters keep the service tag out of topic coverage, criticism and CSV denominators", async () => {
+  const data=report(1);
+  data.tags=[{tag_name:"Размер",sentiment:"negative"}];
+  data.tag_daily=[{day:iso(1),model_id:"a",tag_name:"Размер",tag_count:199}];
+  Object.assign(data.daily[0],{
+    total_reviews:1356,tagged_reviews:502,processed_reviews:1356,critical_reviews:199,
+    rating_sum:6261,rated_reviews:1356,empty_reviews:837,empty_rating_sum:4185,
+    empty_rated_reviews:837,empty_processed_reviews:837,untagged_text_reviews:17,
+    untagged_text_rating_sum:51,untagged_text_rated_reviews:17
+  });
+  const {ui,get,errors}=await dashboard(data);
+  const metrics=()=>get("metrics").innerHTML;
+  const csv=async()=>{
+    assert.equal(get("download-summary").disabled,false);
+    get("download-summary").onclick();
+    return (await ui.csv.text()).split("\r\n")[1].slice(1,-1).split('";"');
+  };
+  for(const scope of ["all","text"]){
+    ui.filter({scope});
+    assert.match(metrics(),/<strong>502<\/strong>/);
+    assert.match(metrics(),/96,7% от отзывов с текстом/);
+    assert.match(metrics(),/37% от всех отзывов/);
+    assert.match(metrics(),/39,6% от размеченных/);
+    assert.deepEqual((await csv()).slice(5,12),["199","502",scope==="text"?"519":"1356","39,6414","519","837","17"]);
+  }
+  assert.match(metrics(),/<strong>519<\/strong>/);
+  assert.match(metrics(),/<strong>4,00<\/strong>/);
+  ui.filter({scope:"empty",tag:new Set(),view:"tags"});
+  assert.equal(get("catalog-view").hidden,true);
+  assert.equal(get("tag-filter").hidden,true);
+  assert.equal(get("leaders").hidden,true);
+  assert.match(metrics(),/<strong>837<\/strong>/);
+  assert.match(metrics(),/<strong>5,00<\/strong>/);
+  assert.doesNotMatch(metrics(),/критикой/);
+  assert.deepEqual((await csv()).slice(3),["Без текста","837","1356","61,7257","5,00"]);
+  ui.filter({scope:"untagged"});
+  assert.match(metrics(),/<strong>17<\/strong>/);
+  assert.match(metrics(),/<strong>3,00<\/strong>/);
+  assert.deepEqual((await csv()).slice(3),["Текст без тегов","17","519","3,2755","3,00"]);
+  for(const [key,n] of Object.entries({all:1356,text:519,empty:837,untagged:17})){
+    assert.equal(Number(get("count-"+key).textContent.replace(/\s/g,"")),n);
+  }
+  Object.assign(data.daily[0],{total_reviews:1361,processed_reviews:1356,empty_reviews:839});
+  await ui.change(data);
+  assert.equal(get("count-untagged").textContent,"17");
+  ui.filter({scope:"text",tag:null,view:"metrics"});
+  assert.match(get("processing").textContent,/3 из 522/);
+  assert.equal(get("tag-filter").hidden,false);
+  assert.ifError(errors[0]);
 });
 
 test("model bars use all tagged reviews as the base, keep zero tags and exclude out-of-range days", async () => {

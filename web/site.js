@@ -32,13 +32,35 @@ const rating = new Intl.NumberFormat("ru-RU",{minimumFractionDigits:2,maximumFra
 const avg = m=>m.rated?rating.format(m.stars/m.rated):"—";
 const norm = v=>v.trim().toLowerCase().replaceAll("ё","е");
 const overallTag = name=>/^остальн|^прочие/i.test(name);
-const state = {tab:"summary",data:null,model:null,tag:null,custom:false,page:0,size:10,sort:"total",asc:false,
+const state = {tab:"summary",data:null,model:null,tag:null,scope:"all",custom:false,page:0,size:10,sort:"total",asc:false,
   busy:false,version:0,last:0,summary:null,view:"metrics",modelOffset:0,filterUpdate:""};
 let modal;
-const fields = ["total","tagged","processed","stars","rated","critical"];
-const counters = ()=>({total:0,tagged:0,processed:0,stars:0,rated:0,critical:0});
+const scopeNames={all:"Все отзывы",text:"С текстом",empty:"Без текста",untagged:"Текст без тегов"};
+const breakdown=()=>state.scope==="empty"||state.scope==="untagged";
+const scopeBase=m=>state.scope==="empty"?m.all:m.text;
+const scopeRatio=m=>scopeBase(m)?m.total/scopeBase(m):null;
+const scopeDenominator=()=>state.scope==="empty"?"всех отзывов":"отзывов с текстом";
+const initial={total:0,tagged:0,processed:0,stars:0,rated:0,critical:0,all:0,text:0,empty:0,untagged:0};
+const fields=Object.keys(initial);
+const counters=()=>({...initial});
 const plus = (a,b)=>{for(const key of fields)a[key]+=b[key]};
 const selected = (key,name)=>state[key]===null||state[key].has(name);
+function measures(r){
+  // The four filter counts always describe the full period and chosen models.
+  const empty=r.empty_reviews??0, text=r.total_reviews-empty;
+  const untagged=r.untagged_text_reviews??0;
+  const counts={all:r.total_reviews,text,empty,untagged};
+  const total=counts[state.scope];
+  if(breakdown()){
+    const prefix=state.scope==="empty"?"empty":"untagged_text";
+    return {...counts,total,tagged:0,critical:0,processed:state.scope==="empty"?(r.empty_processed_reviews??empty):untagged,
+      stars:r[prefix+"_rating_sum"]??0,rated:r[prefix+"_rated_reviews"]??0};
+  }
+  const onlyText=state.scope==="text";
+  return {...counts,total,tagged:r.tagged_reviews,critical:r.critical_reviews,
+    processed:r.processed_reviews-(onlyText?r.empty_processed_reviews??empty:0),
+    stars:r.rating_sum-(onlyText?r.empty_rating_sum??0:0),rated:r.rated_reviews-(onlyText?r.empty_rated_reviews??0:0)};
+}
 function aggregate(){
   const data=state.data, models=new Map(), byDay=new Map(), all={...counters(),counts:new Map()};
   const tags=data.tags.filter(t=>selected("tag",t.tag_name));
@@ -47,10 +69,10 @@ function aggregate(){
     const m=models.get(r.model_id);
     if(!m||r.day<data.start||r.day>data.end)continue;
     if(!byDay.has(r.day))byDay.set(r.day,counters());
-    const v={total:r.total_reviews,tagged:r.tagged_reviews,processed:r.processed_reviews,stars:r.rating_sum,rated:r.rated_reviews,critical:r.critical_reviews};
+    const v=measures(r);
     plus(m,v);plus(all,v);plus(byDay.get(r.day),v);
   }
-  for(const r of data.tag_daily){
+  if(!breakdown())for(const r of data.tag_daily){
     const m=models.get(r.model_id);
     if(!m||!selected("tag",r.tag_name)||r.day<data.start||r.day>data.end)continue;
     for(const item of [all,m])item.counts.set(r.tag_name,(item.counts.get(r.tag_name)||0)+r.tag_count);
@@ -92,12 +114,18 @@ function spark(values,key){
 }
 function metrics(){
   const {all:m,byDay,models}=state.summary, groups=series(byDay);
-  const items=[
-    ["reply","Все отзывы",num(m.total), "Включая отзывы без текста",v=>v.total,"#4f46e5"],
-    ["tag","Размеченные отзывы",num(m.tagged),`${pct(m.tagged,m.total)} от всех отзывов`,v=>v.tagged,"#098c75"],
+  const score=["star","Средняя оценка",avg(m),`Всего оценок · ${num(m.rated)}`,v=>v.rated?v.stars/v.rated:null,"#d58a13"];
+  const items=breakdown()?[
+    ["tag",scopeNames[state.scope],num(m.total),state.scope==="empty"?"Служебный тег, без оценки тональности":"Обработаны без подходящей темы",v=>v.total,"#4f46e5"],
+    ["grid","Доля от "+scopeDenominator(),pct(m.total,scopeBase(m)),`${num(m.total)} из ${num(scopeBase(m))}`,scopeRatio,"#098c75"],
+    score
+  ]:[
+    ["reply",scopeNames[state.scope],num(m.total),state.scope==="all"?`С текстом ${num(m.text)} · Без текста ${num(m.empty)}`:"Есть отзыв, плюсы или минусы",v=>v.total,"#4f46e5"],
+    ["tag","С тематическими тегами",num(m.tagged),`<b>${pct(m.tagged,m.text)} от отзывов с текстом</b><br>${pct(m.tagged,m.all)} от всех отзывов`,v=>v.tagged,"#098c75"],
     ["warning","Отзывы с критикой",num(m.critical),`${pct(m.critical,m.tagged)} от размеченных`,v=>v.critical,"#e65365"],
-    ["star","Средняя оценка",avg(m),`Всего оценок · ${num(m.rated)}`,v=>v.rated?v.stars/v.rated:null,"#d58a13"]
+    score
   ];
+  $("metrics").classList.toggle("af-breakdown",breakdown());
   $("metrics").innerHTML=items.map(([icon,title,value,sub,get,color],i)=>`<article class="af-panel af-kpi" style="--k:${color}">
     <div class="af-label"><span>${ico(icon)}</span>${title}</div><div class="af-value"><strong>${value}</strong>${spark(groups.map(get),i)}</div>
     <div class="af-note">${sub}</div></article>`).join("");
@@ -126,7 +154,11 @@ function panel(base,sentiment,limit=5){
     </article>`;
 }
 
-const cols=[["model_name","Модель"],["total","Все отзывы"],["tagged","С тегами"],["coverage","Охват"],["score","Оценка"],["crit","С критикой"]];
+function tableColumns(){
+  const base=[["model_name","Модель"],["total",scopeNames[state.scope]]];
+  if(breakdown())return [...base,["base",state.scope==="empty"?"Все отзывы":"С текстом"],["share","Доля"],["score","Оценка"]];
+  return [...base,["tagged","С тегами"],["coverage",state.scope==="text"?"Охват текста":"Охват"],["score","Оценка"],["crit","С критикой"]];
+}
 const gridSize=()=>window.innerWidth<700?1:window.innerWidth<1060?2:3;
 function groupedBars(filtered){
   const target=$("tag-grid");
@@ -166,31 +198,40 @@ function groupedBars(filtered){
 function table(){
   const {models}=state.summary, query=norm($("catalog-q").value);
   const filtered=[...models.values()].filter(m=>norm(m.model_name+" "+m.model_id).includes(query));
-  const get=(m,k)=>k==="coverage"?(m.total?m.tagged/m.total:-1):k==="score"?(m.rated?m.stars/m.rated:-1):k==="crit"?(m.tagged?m.critical/m.tagged:-1):m[k];
+  const get=(m,k)=>k==="base"?scopeBase(m):k==="share"?scopeRatio(m)??-1:k==="coverage"?(m.total?m.tagged/m.total:-1):k==="score"?(m.rated?m.stars/m.rated:-1):k==="crit"?(m.tagged?m.critical/m.tagged:-1):m[k];
   const nameSort=(a,b)=>a.model_name.localeCompare(b.model_name,"ru",{numeric:true});
   filtered.sort((a,b)=>(state.asc?1:-1)*(state.sort==="model_name"?nameSort(a,b):get(a,state.sort)-get(b,state.sort))||nameSort(a,b));
   const len=filtered.length,pages=Math.ceil(len/state.size);
   state.page=Math.min(state.page,Math.max(0,pages-1));
   const ix=state.page*state.size;
   $("catalog-count").textContent=len;
-  const grouped=state.view==="tags";
+  const grouped=state.view==="tags"&&!breakdown();
+  $("catalog-view").hidden=breakdown();
   $("model-table").hidden=$("pages").hidden=grouped;
   $("tag-grid").hidden=!grouped;
   document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(state.view===b.dataset.view)));
   if(grouped)return groupedBars(filtered);
-  const head=cols.map(([k,label])=>`<th aria-sort="${state.sort===k?(state.asc?"ascending":"descending"):"none"}"><button data-sort="${k}">${label} ${state.sort===k?(state.asc?"↑":"↓"):ico("sort")}</button></th>`).join("");
+  const head=tableColumns().map(([k,label])=>`<th aria-sort="${state.sort===k?(state.asc?"ascending":"descending"):"none"}"><button data-sort="${k}">${label} ${state.sort===k?(state.asc?"↑":"↓"):ico("sort")}</button></th>`).join("");
   const rows=filtered.slice(ix,ix+state.size).map(m=>{
+    if(breakdown())return `<tr data-week-model="${esc(m.model_id)}">
+      <td><button class="model-main" data-week-model="${esc(m.model_id)}"><span class="af-product">${ico("box")}</span>${esc(m.model_name)}</button></td>
+      <td data-label="${scopeNames[state.scope]}">${num(m.total)}</td>
+      <td data-label="${state.scope==="empty"?"Все отзывы":"С текстом"}">${num(scopeBase(m))}</td>
+      <td data-label="Доля">${pct(m.total,scopeBase(m))}</td>
+      <td data-label="Оценка"><span class="af-score">${ico("star")}${avg(m)}</span></td>
+      <td>${ico("trend")}</td></tr>`;
     const issue=specific(m,"negative");
     return `<tr data-model="${esc(m.model_id)}">
       <td><button class="model-main" data-model="${esc(m.model_id)}"><span class="af-product">${ico("box")}</span>${esc(m.model_name)}</button></td>
-      <td data-label="Все отзывы">${num(m.total)}</td><td data-label="С тегами">${num(m.tagged)}</td>
+      <td data-label="${scopeNames[state.scope]}">${num(m.total)}</td><td data-label="С тегами">${num(m.tagged)}</td>
       <td data-label="Охват">${pct(m.tagged,m.total)}</td><td data-label="Оценка"><span class="af-score">${ico("star")}${avg(m)}</span></td>
       <td data-label="С критикой"><strong>${pct(m.critical,m.tagged)}</strong><small>${num(m.critical)}</small></td>
       <td class="lead-issue" data-label="Частая жалоба">${issue?`<span>${esc(issue.tag_name)}</span><b>${pct(issue.n,m.tagged)}</b>`:"—"}</td>
       <td>${ico("right")}</td></tr>`;
   }).join("");
-  $("model-table").innerHTML=len?`<table><thead><tr>${head}<th>Частая жалоба</th><th aria-label="Подробнее"></th></tr></thead><tbody>${rows}</tbody></table>`:`<p class="af-empty">${query?"Модели не найдены":"Выберите модели в фильтре"}</p>`;
-  $("pages").innerHTML=`<span>${len?`${num(ix+1)}–${num(Math.min(len,ix+state.size))} из ${num(len)} · `:""}<span class="page-help">Нажмите на модель, чтобы увидеть все теги</span></span>`+(len>10?`<div>
+  $("model-table").classList.toggle("af-breakdown",breakdown());
+  $("model-table").innerHTML=len?`<table><thead><tr>${head}${breakdown()?"":"<th>Частая жалоба</th>"}<th aria-label="Подробнее"></th></tr></thead><tbody>${rows}</tbody></table>`:`<p class="af-empty">${query?"Модели не найдены":"Выберите модели в фильтре"}</p>`;
+  $("pages").innerHTML=`<span>${len?`${num(ix+1)}–${num(Math.min(len,ix+state.size))} из ${num(len)} · `:""}<span class="page-help">Нажмите на модель, чтобы увидеть ${breakdown()?"динамику по неделям":"все теги"}</span></span>`+(len>10?`<div>
     <select id="page-size" aria-label="Моделей на странице">${[10,25,50].map(n=>`<option value="${n}" ${n===state.size?"selected":""}>По ${n}</option>`).join("")}</select>
     <button data-page="-1" class="af-icon-btn" ${state.page===0?"disabled":""} aria-label="Предыдущая страница">${ico("left")}</button>
     <span>${state.page+1} / ${pages}</span><button data-page="1" class="af-icon-btn" ${state.page+1>=pages?"disabled":""} aria-label="Следующая страница">${ico("right")}</button></div>`:"");
@@ -212,19 +253,25 @@ function detail(modelId,sentiment){
 function draw(){
   if(!state.data)return;
   const {all,models,tags}=state.summary;
+  $("text-scope").hidden=false;
+  for(const name of Object.keys(scopeNames))$("count-"+name).textContent=num(all[name]);
+  document.querySelectorAll("#text-scope [data-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===state.scope)));
+  $("tag-filter").hidden=breakdown();
   const waiting=all.total-all.processed;
   $("processing").hidden=!waiting;
   $("processing").textContent=waiting?`Разметка не завершена. Осталось обработать ${num(waiting)} из ${num(all.total)}. Данные по тегам, охвату и критике пока неполные. Отчёт обновляется каждые 10 минут.`:"";
   $("filter-update").hidden=!state.filterUpdate;
   $("filter-update").textContent=state.filterUpdate;
-  $("download-summary").disabled=!models.size||!tags.length||state.busy;
+  $("download-summary").disabled=!models.size||(!tags.length&&!breakdown())||state.busy;
   if(state.tab==="summary"){
     metrics();
-    $("leaders").innerHTML=all.total?["negative","positive"].map(s=>panel(all,s)).join(""):`<p class="af-empty af-panel">${models.size?"За этот период отзывов нет. Выберите другой диапазон.":"Список моделей пуст. Выберите хотя бы одну модель."}</p>`;
+    $("leaders").hidden=breakdown();
+    $("leaders").innerHTML=breakdown()?"":all.total?["negative","positive"].map(s=>panel(all,s)).join(""):`<p class="af-empty af-panel">${models.size?"За этот период отзывов нет. Выберите другой диапазон.":"Список моделей пуст. Выберите хотя бы одну модель."}</p>`;
     table();
     if($("details").open&&state.detail)detail(state.detail.modelId,state.detail.sentiment);
   }else if(state.tab==="trend"){
     window.TrendUI.render({data:state.data,modelIds:[...models.keys()],tagNames:tags.map(t=>t.tag_name),
+      volume:breakdown()?{scope:state.scope,title:scopeNames[state.scope],base:scopeDenominator()}:null,
       focusTag:state.focusTag,focusModel:state.focusModel,reset:state.resetTrend,
       explicitModels:state.model!==null,explicitTags:state.tag!==null});
     state.focusTag=state.focusModel=null;
@@ -259,7 +306,7 @@ window.addEventListener("resize",()=>{
 });
 $("pages").onchange=e=>{state.size=+e.target.value;state.page=0;table()};
 document.addEventListener("click",e=>{
-  const target=e.target.closest("button,tr[data-model]");
+  const target=e.target.closest("button,tr[data-model],tr[data-week-model]");
   if(e.target===$("details")){
     const r=e.target.getBoundingClientRect();
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();
@@ -267,6 +314,13 @@ document.addEventListener("click",e=>{
   if(!target||target.disabled||target.closest("#trend,#reply"))return;
   const a=target.dataset;
   if(a.tab)jump(a.tab);
+  if(a.scope&&state.scope!==a.scope){
+    state.scope=a.scope;
+    state.page=0;
+    state.sort="total";state.asc=false;
+    redraw();
+  }
+  if(a.weekModel){state.focusModel=a.weekModel;jump("trend")}
   if(a.plot){$("details").close();state.focusTag=a.plot;state.focusModel=a.focusModel;jump("trend")}
   if(a.view){state.view=a.view;table()}
   if(a.offset){state.modelOffset+=+a.offset*gridSize();table()}
@@ -281,18 +335,30 @@ function csvCell(value){
   if(/^\s*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(v))v="'"+v;
   return '"'+v.replaceAll('"','""')+'"';
 }
+function csvRows(){
+  const {start,end}=state.data;
+  if(breakdown()){
+    const rows=[["Начало периода","Конец периода","Модель","Содержание","Количество",state.scope==="empty"?"Все отзывы":"С текстом","Доля от "+scopeDenominator()+", %","Средняя оценка"]];
+    for(const m of state.summary.models.values())rows.push([start,end,m.model_name,scopeNames[state.scope],m.total,
+      scopeBase(m),scopeBase(m)?dec(100*scopeRatio(m),4):"",m.rated?avg(m):""]);
+    return rows;
+  }
+  const rows=[["Начало периода","Конец периода","Модель","Тональность","Тег","Отзывы с тегом","Размеченные отзывы модели",state.scope==="text"?"Отзывы модели с текстом":"Все отзывы модели","Доля тега среди размеченных, %","С текстом","Без текста","Текст без тегов","Охват среди отзывов с текстом, %","Охват от всех отзывов, %"]];
+  for(const m of state.summary.models.values())for(const t of state.summary.tags){
+    const n=m.counts.get(t.tag_name)||0;
+    rows.push([start,end,m.model_name,t.sentiment==="positive"?"Положительная":"Отрицательная",t.tag_name,n,m.tagged,m.total,m.tagged?dec(n*100/m.tagged,4):"",
+      m.text,m.empty,m.untagged,m.text?dec(100*m.tagged/m.text,4):"",m.all?dec(100*m.tagged/m.all,4):""]);
+  }
+  return rows;
+}
 $("download-summary").onclick=()=>{
   if(!state.summary||state.busy)return;
   const {start,end}=state.data;
-  const rows=[["Начало периода","Конец периода","Модель","Тональность","Тег","Отзывы с тегом","Размеченные отзывы модели","Все отзывы модели","Доля тега среди размеченных, %"]];
-  for(const m of state.summary.models.values())for(const t of state.summary.tags){
-    const n=m.counts.get(t.tag_name)||0;
-    rows.push([start,end,m.model_name,t.sentiment==="positive"?"Положительная":"Отрицательная",t.tag_name,n,m.tagged,m.total,m.tagged?dec(n*100/m.tagged,4):""]);
-  }
+  const rows=csvRows();
   const csv="\uFEFF"+rows.map(row=>row.map(csvCell).join(";")).join("\r\n");
   const link=document.createElement("a");
   link.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
-  link.download=`adam-frost-${start}_${end}.csv`;
+  link.download=`adam-frost-${start}_${end}${state.scope==="all"?"":"-"+state.scope}.csv`;
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 const dateTime=ms=>new Date(ms).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"});
@@ -338,7 +404,7 @@ async function load(period,reset=false){
     const data=await resp.json();
     if(id!==state.version)return;
     previous={state:{...state},query:$("catalog-q").value};
-    if(reset){state.model=null;state.tag=null;state.filterUpdate="";state.resetTrend=true;$("catalog-q").value=""}
+    if(reset){state.model=null;state.tag=null;state.scope="all";state.sort="total";state.asc=false;state.filterUpdate="";state.resetTrend=true;$("catalog-q").value=""}
     else reconcileTags(data.tags);
     if(state.data&&(state.data.start!==data.start||state.data.end!==data.end||reset))state.modelOffset=state.page=0;
     state.data=data;state.custom=!!period;state.last=Date.now();state.busy=false;
@@ -363,7 +429,7 @@ async function load(period,reset=false){
     $("notice").querySelector("button").onclick=()=>load(period,reset);
     $("notice").hidden=false;
   }finally{
-    if(id===state.version){state.busy=false;showFresh();$("download-summary").disabled=!state.summary?.tags.length||!state.summary?.models.size}
+    if(id===state.version){state.busy=false;showFresh();$("download-summary").disabled=(!state.summary?.tags.length&&!breakdown())||!state.summary?.models.size}
   }
 }
 modal=window.makeFilters({state,load,redraw,ico,esc,norm});

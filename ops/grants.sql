@@ -39,7 +39,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA raw,ref,etl,ai,mart
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA raw,ref,etl,ai,mart
     GRANT ALL ON SEQUENCES TO af_manager;
 GRANT USAGE ON SCHEMA ref,ai,mart TO af_reviewer;
-GRANT SELECT ON ref.products,ref.tags,ai.classifications,mart.models,mart.tags,
+GRANT SELECT ON ref.products,ref.tags,ai.classifications,mart.models,mart.tags,mart.review_labels,
     mart.review_tags,mart.reviews,mart.daily_models,mart.daily_tags,mart.refresh_status,
     mart.review_source,mart.pipeline_quality TO af_reviewer;
 ALTER ROLE af_reviewer SET default_transaction_read_only = on;

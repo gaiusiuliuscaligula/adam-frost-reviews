@@ -57,6 +57,28 @@ test("Monday weeks clip at both limits, distinguish gaps from zero and use summe
   assert.match(get(".tr-legend").innerHTML,/<strong>25%<\/strong>\s*<small>6 из 24/);
 });
 
+test("service filters compare weekly volumes per model even with no thematic tags selected",()=>{
+  const {get,render}=trend();
+  const {data}=sample();
+  data.daily=[
+    {day:"2026-12-30",model_id:"1",total_reviews:80,empty_reviews:50,untagged_text_reviews:1},
+    {day:"2027-01-03",model_id:"1",total_reviews:20,empty_reviews:10,untagged_text_reviews:1},
+    {day:"2027-01-08",model_id:"1",total_reviews:3,empty_reviews:3,untagged_text_reviews:0},
+    {day:"2027-01-14",model_id:"1",total_reviews:10,empty_reviews:0,untagged_text_reviews:0}
+  ];
+  const shared={data,modelIds:["1"],tagNames:[],reset:true};
+  render({...shared,volume:{scope:"empty",title:"Без текста",base:"всех отзывов"}});
+  assert.doesNotMatch(get("trend").innerHTML,/Сравнить теги|data-tr-anchor/);
+  assert.match(get(".tr-table").innerHTML,/<strong>60<\/strong>\s*<span>Доля 60%/);
+  assert.match(get(".tr-table").innerHTML,/<strong>3<\/strong>\s*<span>Доля 100%/);
+  render({...shared,volume:{scope:"untagged",title:"Текст без тегов",base:"отзывов с текстом"}});
+  assert.match(get(".tr-table").innerHTML,/<strong>2<\/strong>\s*<span>Доля 5%/);
+  assert.match(get(".tr-table").innerHTML,/<strong>—<\/strong>\s*<span>Нет текстов/);
+  assert.match(get(".tr-table").innerHTML,/<strong>0<\/strong>\s*<span>Доля 0%/);
+  render({...sample(),reset:true});
+  assert.match(get("trend").innerHTML,/Тег «Размер» по моделям/);
+});
+
 test("all selected lines can be shown and common filters change the mode without changing the base", () => {
   const {get,render} = trend();
   const inputs = sample();

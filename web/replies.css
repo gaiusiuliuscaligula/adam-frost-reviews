@@ -108,8 +108,10 @@
 #reply .rpl-attachments,#reply .rpl-media,#reply .rpl-media span {display:inline-flex;align-items:center;gap:6px}
 #reply .rpl-attachments {margin-left:auto;color:var(--rpl-muted)}
 #reply .rpl-attachments .rpl-icon,#reply .rpl-media .rpl-icon {width:15px;height:15px}
-#reply .rpl-media {margin-top:12px}
+#reply .rpl-media {display:flex;flex-wrap:wrap}
+#reply .rpl-field+.rpl-media {margin-top:12px}
 #reply .rpl-media span {padding:4px 9px;border-radius:7px;color:#52617b;background:#eff2f7;font-size:12px;font-weight:550}
+#reply .rpl-media .rpl-topic {max-width:100%;line-height:1.4;overflow-wrap:anywhere;color:#4338ca;background:var(--rpl-pale)}
 #reply .rpl-rating {flex:none;display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:650}
 #reply .rpl-rating .rpl-icon,#reply .rpl-stars .rpl-filled {color:#f3aa25}
 #reply .rpl-rating .rpl-icon,#reply .rpl-stars .rpl-icon {width:15px;height:15px;fill:currentColor;stroke-width:1.2}

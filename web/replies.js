@@ -9,6 +9,8 @@
     start: "", end: "", sort: "",
   });
   const scopes = {unanswered: "Без ответа", answered: "С ответом", all: "Все"};
+  // Classification status is useful for inspection, never a trigger for automatic replies.
+  const autoContent = [["text", "С текстом"], ["empty", "Без текста"], ["media", "С фото или видео"]];
   const scopeOf = answer => Object.hasOwn(scopes, answer) ? answer : "answered";
   const comparisonHint = "Ответ в WB отличается от сохранённого черновика или черновика нет. WB не указывает, где создан ответ.";
   let calendar;
@@ -34,6 +36,7 @@
     trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
     sort: '<path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/>',
     filter: '<path d="M3 5h18M6 12h12M9 19h6"/>',
+    tag: '<path d="M3 4a1 1 0 0 1 1-1h8l9 9a1 1 0 0 1 0 1.4L13.4 21a1 1 0 0 1-1.4 0l-9-9Z"/><circle cx="8" cy="8" r="1.3"/>',
     photo: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m6 20 8-8a2 2 0 0 1 3 0l4 4"/>',
     video: '<rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/>',
     search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
@@ -100,7 +103,7 @@
     status: {label: "Черновики", search: "Найти статус черновика", reset: "Любой статус", values: () =>
       [["new", "Без черновика"], ["draft", "С черновиком"], ["review", "На проверку"]]},
     content: {label: "Содержание", search: "Найти тип отзыва", reset: "Любое содержание", values: () =>
-      [["text", "С текстом"], ["empty", "Без текста"], ["media", "С фото или видео"]]},
+      [...autoContent, ["untagged", "Текст без тегов"]]},
     sort: {label: "Сначала новые", search: "Найти сортировку", values: () =>
       [["oldest", "Сначала старые"], ["low", "Сначала низкие оценки"], ["high", "Сначала высокие оценки"]]},
     answer: {label: "Сверка с WB", search: "Найти статус WB", reset: "Любой ответ", values: () => [
@@ -406,6 +409,19 @@
     return tags;
   }
 
+  function reviewLabels(row) {
+    const media = attachments(row).map(label =>
+      `<span>${icon(label === "Фото" ? "photo" : "video")}${label}</span>`);
+    const labels = row.has_text === false || row.service_tag
+      ? [row.service_tag || "Без текста"]
+      : row.classification_complete === false ? ["В очереди на разметку"]
+      : row.tag_names?.length ? row.tag_names : row.classification_complete ? ["Текст без тегов"] : [];
+    const topics = labels.map(label =>
+      `<span class="rpl-topic">${icon("tag")}${escape(label)}</span>`);
+    if (!media.length && !topics.length) return "";
+    return `<div class="rpl-media" role="group" aria-label="Вложения и теги отзыва">${media.join("")}${topics.join("")}</div>`;
+  }
+
   function renderList() {
     const {rows, selected, total, offset, more} = state;
     get("count").textContent = Number.isInteger(total) ? fmt.format(total) : "—";
@@ -417,7 +433,7 @@
           ${media.length ? `<span class="rpl-attachments" aria-label="${media.join(", ")}" title="${media.join(", ")}">${row.has_photo ? icon("photo") : ""}${row.has_video ? icon("video") : ""}</span>` : ""}
           <span class="rpl-rating">${icon("star")}${escape(row.rating || "—")}</span>
         </span>
-        <span class="rpl-snippet">${escape(row.review_text || row.pros || row.cons || (media.length ? "Без текста" : "Только оценка"))}</span>
+        <span class="rpl-snippet">${escape([row.review_text, row.pros, row.cons].find(s => s?.trim()) || "Без текста")}</span>
         <span class="rpl-row-meta"><span class="rpl-status rpl-${kind}">${status}</span>
           <span>${shortDate(row.created_at)}</span></span>
       </button>`;
@@ -511,13 +527,12 @@
       return;
     }
     const fields = [["review_text", "Отзыв"], ["pros", "Достоинства"], ["cons", "Недостатки"]]
-      .filter(([key]) => row[key]).map(([key, name]) =>
+      .filter(([key]) => row[key]?.trim()).map(([key, name]) =>
         `<div class="rpl-field"><h3>${name}</h3><p>${escape(row[key])}</p></div>`).join("");
     const warning = row.stale ? "Покупатель изменил отзыв. Сверьте ответ с новым текстом." :
       row.settings_changed ? "Этот черновик создан до изменения настроек ИИ." :
       row.from_template ? "Заготовка по шаблону. Проверьте и дополните её перед отправкой." :
       row.needs_review ? "Перед отправкой проверьте ответ вручную." : "";
-    const media = attachments(row);
     const source = `
       <div class="rpl-source">
         <button type="button" id="rpl-back" class="rpl-link">${icon("prev")}К списку</button>
@@ -533,8 +548,8 @@
             <span class="rpl-note">${shortDate(row.created_at)} МСК</span>
           </div>
         </div>
-        ${fields || `<p class="rpl-note">${media.length ? "Отзыв без текста." : "Покупатель оставил только оценку."}</p>`}
-        ${media.length ? `<div class="rpl-media">${media.map(label => `<span>${icon(label === "Фото" ? "photo" : "video")}${label}</span>`).join("")}</div>` : ""}
+        ${fields}
+        ${reviewLabels(row)}
       </div>`;
     if (row.has_answer) {
       detail.innerHTML = source + answerCard(row);
@@ -696,7 +711,7 @@
         <div><label for="rpl-auto-content">Содержание отзыва</label>
           <select id="rpl-auto-content">
             <option value="all">Любое</option>
-            ${pickers.content.values().map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+            ${autoContent.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
           </select>
         </div>
         <div><label for="rpl-auto-limit">Лимит за 10 минут</label>
@@ -1017,7 +1032,7 @@
       if (payload.auto_publish) {
         if (!canPublish || !payload.auto_enabled) return;
         const scope = payload.auto_models.length ? "выбрано моделей — " + fmt.format(payload.auto_models.length) : "все модели";
-        const content = pickers.content.values().find(([id]) => id === payload.auto_content)?.[1] || "любое содержание";
+        const content = autoContent.find(([id]) => id === payload.auto_content)?.[1] || "любое содержание";
         const intro = settings.auto_publish ? "Сохранить изменения с автоматической публикацией?" :
           "Разрешить ИИ публиковать ответы на Wildberries без ручного подтверждения?";
         if (!confirm(`${intro}\n\nТолько новые отзывы (${scope}, ${content.toLowerCase()}). Оценки — ${payload.auto_ratings.join(", ")}. До ${payload.auto_limit} за 10 минут. Ответы, требующие проверки, останутся в черновиках.`)) return;

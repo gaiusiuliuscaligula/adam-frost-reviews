@@ -334,3 +334,32 @@ main.frame{padding:22px 0 44px}
 .af-section .af-link{font-size:11px}
 .af-choice-foot .af-btn{padding:0 9px}
 }
+
+/* This filter describes the review itself. Counts include all chosen models and dates. */
+#text-scope{display:flex;flex:1 0 100%;grid-column:1/-1;gap:5px;flex-wrap:wrap;padding-top:2px}
+#text-scope button{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:9px;
+  font-size:13px;font-weight:550;color:#52627d;border:1px solid transparent;line-height:20px}
+#text-scope b{color:#52627d;background:#e8ecf4;border-radius:6px;font-size:12px;font-weight:610;padding:0 6px;white-space:nowrap}
+#text-scope svg{width:15px;height:15px}
+#text-scope button:hover{background:#eceef9;color:var(--accent)}
+#text-scope button[aria-pressed=true]{border-color:#dce2ed;color:var(--accent);background:white;box-shadow:0 1px 3px #1b31560c}
+#text-scope button[aria-pressed=true] b{background:var(--tint);color:var(--accent)}
+.af-note b{color:#07816a;font-weight:595}
+.af-metrics.af-breakdown{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:16px}
+@media(max-width:775px){
+  #text-scope{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  #text-scope button{font-size:12px;gap:4px;padding:6px 7px;text-align:left}
+  #text-scope b{margin-left:auto;font-size:11px}
+  #model-table.af-breakdown tr{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #model-table.af-breakdown td:last-child{grid-column:4}
+  #model-table.af-breakdown td:first-child{grid-column:1/4}
+}
+@media(max-width:600px){
+  .af-metrics.af-breakdown{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
+  .af-breakdown .af-kpi:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:0 4px}
+  .af-breakdown .af-kpi:last-child .af-value{grid-column:2;grid-row:1/3;justify-content:space-around}
+  .af-breakdown .af-kpi:last-child :is(.af-note,.af-label){min-height:unset}
+}
+@media(max-width:375px){
+  #text-scope button{font-size:11px;padding:5px 4px}
+}

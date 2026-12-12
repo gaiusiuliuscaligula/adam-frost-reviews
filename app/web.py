@@ -213,7 +213,10 @@ def dashboard(request: Request, start: date | None = None, end: date | None = No
         tags = db.execute("SELECT tag_name, description, sentiment FROM mart.tags ORDER BY sentiment DESC, tag_name").fetchall()
         daily = db.execute(
             """SELECT day, model_id, total_reviews, tagged_reviews, processed_reviews,
-                      rating_sum, rated_reviews, critical_reviews FROM mart.dashboard_daily
+                      rating_sum, rated_reviews, critical_reviews,
+                      empty_reviews, empty_rating_sum, empty_rated_reviews, empty_processed_reviews,
+                      untagged_text_reviews, untagged_text_rating_sum, untagged_text_rated_reviews
+               FROM mart.dashboard_daily
                WHERE day BETWEEN %s AND %s ORDER BY day, model_id""", (start, end),
         ).fetchall()
         tag_daily = db.execute(
@@ -309,7 +312,7 @@ def replies(request: Request, offset: int = Query(0, ge=0, le=2147483647),
             status: Literal["all", "new", "draft", "review"] = "all",
             answer: Literal["unanswered", "answered", "all", "external", "matched",
                             "rejected", "published"] = "unanswered",
-            content: Literal["all", "text", "empty", "media"] = "all",
+            content: Literal["all", "text", "empty", "untagged", "media"] = "all",
             start: date | None = None, end: date | None = None,
             sort: Literal["newest", "oldest", "low", "high"] = "newest"):
     if "\x00" in q or (model_id and "\x00" in model_id):
@@ -350,6 +353,9 @@ def replies(request: Request, offset: int = Query(0, ge=0, le=2147483647),
           AND (NOT %(with_text)s OR r.has_text)
           AND (%(content)s='all' OR (%(content)s='text' AND r.has_text)
             OR (%(content)s='empty' AND NOT r.has_text)
+            OR (%(content)s='untagged' AND r.has_text AND r.feedback_id IN (
+                SELECT a.feedback_id FROM mart.reviews a
+                WHERE a.classification_complete AND cardinality(a.tag_names)=0))
             OR (%(content)s='media' AND (r.has_photo OR r.has_video)))
           AND (%(query)s='' OR strpos(translate(
                 lower(concat_ws(' ',r.nm_id,r.model_name,r.product_name,
@@ -367,10 +373,12 @@ def replies(request: Request, offset: int = Query(0, ge=0, le=2147483647),
                r.review_text,r.pros,r.cons,r.input_hash,r.body,r.needs_review,
                r.revision,r.updated_at,r.stale,r.settings_changed,
                r.has_answer,r.answer_text,r.answer_state,r.draft_matches,r.has_photo,r.has_video,
-               e.source AS example_source, r.from_template
+               e.source AS example_source, r.from_template, r.has_text,
+               m.tag_names, m.service_tag, m.classification_complete
         FROM (SELECT count(*) AS n FROM hits) totals
         LEFT JOIN page ON true
         LEFT JOIN mart.reply_queue r USING (feedback_id)
+        LEFT JOIN mart.reviews m USING (feedback_id)
         LEFT JOIN mart.reply_examples e ON e.feedback_id=r.feedback_id AND e.active
         ORDER BY {order}
     """
