@@ -2,7 +2,7 @@
 window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
   const $=id=>document.getElementById(id);
   const box=$("choice");
-  let anchor;
+  let anchor,syncPick;
   const stamp=iso=>new Date(iso+"T00:00:00Z");
   const date=d=>d.toISOString().slice(0,10);
   const monthNames="Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split(" ");
@@ -28,6 +28,7 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
       style(k,label,sel!==null);
     }
     $("reset").hidden=!(state.custom||state.model||state.tag);
+    if(box.open&&box.className==="af-pick")syncPick?.();
   }
   function position(){
     if(!box.open)return;
@@ -51,9 +52,10 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
   const footer=`<div class="af-choice-foot"><span id="af-sel"></span><button class="af-btn" id="af-cancel">Отмена</button><button class="af-btn primary" id="af-set">Применить</button></div>`;
   function pick(k){
     const isModel=k==="model";
-    const list=isModel?state.data.models.map(r=>({key:r.model_id,name:r.model_name})):state.data.tags.map(t=>({key:t.tag_name,name:t.tag_name,group:t.sentiment}));
+    const choices=()=>isModel?state.data.models.map(r=>({key:r.model_id,name:r.model_name})):state.data.tags.map(t=>({key:t.tag_name,name:t.tag_name,group:t.sentiment}));
+    let list=choices();
     const current=state[k];
-    const work=new Set(list.map(r=>r.key).filter(id=>!current||current.has(id)));
+    let work=new Set(list.map(r=>r.key).filter(id=>!current||current.has(id)));
     box.className="af-pick";
     box.innerHTML=`<div class="af-phead"><label class="af-search">${ico("search")}<input type="search" autocomplete="off" id="af-find" placeholder="${isModel?"Поиск модели":"Поиск тега"}" aria-label="Поиск" autofocus></label>
       <div><button class="af-link" id="af-all">Выбрать все</button><button class="af-link" id="af-none">Снять все</button></div></div>
@@ -77,6 +79,16 @@ window.makeFilters=({state,load,redraw,ico,esc,norm})=>{
       $("af-none").textContent=q?"Снять найденные":"Снять все";
       count(); if(reset)options.scrollTop=0;
     }
+    syncPick=()=>{
+      // A ten-minute refresh can arrive while the user is searching or editing a filter.
+      const fresh=choices();
+      if(fresh.length===list.length&&fresh.every((r,i)=>r.key===list[i].key&&r.name===list[i].name&&r.group===list[i].group))return;
+      const all=work.size===list.length,keys=fresh.map(r=>r.key);
+      const kept=keys.filter(key=>work.has(key));
+      work=new Set(all||(work.size&&!kept.length)?keys:kept);
+      list=fresh;
+      render(false);position();
+    };
     options.onchange=e=>{const c=e.target;c.checked?work.add(c.value):work.delete(c.value);count()};
     options.onclick=e=>{
       if(e.target.dataset.only!=null){work.clear();work.add(e.target.dataset.only);render(false)}

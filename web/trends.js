@@ -2,7 +2,8 @@
   "use strict";
 
   const palette = ["#5549e8", "#079680", "#e88718", "#da467c", "#2581d8"];
-  const maxLines = palette.length;
+  const groupSize = palette.length;
+  const lineColor = index => palette[index] || `hsl(${Math.round(index * 137.508) % 360} 64% 42%)`;
   const pageSize = 16;
   const day = 86400000;
   const month = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
@@ -26,7 +27,7 @@
   };
   const icon = name => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
-  const settings = () => ({anchor: null, selected: null, focus: null});
+  const settings = () => ({anchor: null, selected: null, focus: null, group: 0, together: false});
   const state = {mode: "models", metric: "share", models: settings(), tags: settings(), newest: true, page: 0};
   let root, current, inputs, resizeObserver, openMenu;
   const get = selector => root.querySelector(selector);
@@ -98,9 +99,15 @@
     const options = Array.from(candidates.values()).sort((a, b) =>
       b.hits - a.hits || (byModel ? order(a, b) : compareNames(a.name, b.name)));
     const picked = (prefs.selected || []).map(id => candidates.get(id)).filter(Boolean);
-    const automatic = options.slice(0, byModel || options.length <= maxLines ? maxLines : 4);
-    const series = (picked.length ? picked : automatic).map((item, index) => ({
-      ...item, color: palette[index], points: weeks.map(() => ({n: 0, d: 0})), n: 0, d: 0
+    // Preserve all selected IDs. Group only the rendered lines, never the filters or denominators.
+    const selected = picked.length ? picked : options;
+    const focusIndex = selected.findIndex(item => item.id === prefs.focus);
+    prefs.group = focusIndex < 0 ? Math.min(prefs.group, Math.floor((selected.length - 1) / groupSize))
+      : Math.floor(focusIndex / groupSize);
+    const offset = prefs.together ? 0 : prefs.group * groupSize;
+    const visible = prefs.together ? selected : selected.slice(offset, offset + groupSize);
+    const series = visible.map((item, index) => ({
+      ...item, color: lineColor(index), points: weeks.map(() => ({n: 0, d: 0})), n: 0, d: 0
     }));
     const byId = new Map(series.map(s => [s.id, s]));
     const weekIndex = row => Math.floor((Date.parse(row.day) - monday) / (7 * day));
@@ -120,7 +127,7 @@
         line.n += row.tag_count;
       }
     }
-    return {weeks, byModel, anchors, anchor, options, series};
+    return {weeks, byModel, anchors, anchor, options, selected, offset, series};
   }
 
   function closeMenu(restore = false) {
@@ -144,9 +151,9 @@
     const toggle = openMenu?.trigger === trigger;
     closeMenu();
     if (toggle) return;
-    const {byModel, anchors, anchor, options, series} = current;
+    const {byModel, anchors, anchor, options, selected} = current;
     const isModel = multi ? byModel : !byModel;
-    const pending = new Set(multi ? series.map(s => s.id) : [anchor.id]);
+    const pending = new Set(multi ? selected.map(s => s.id) : [anchor.id]);
     // Keep the user's choices in view when reopening a long list. Preserve
     // positions while editing so toggling a row never moves it under the pointer.
     const list = (multi ? options : anchors).slice().sort((a, b) =>
@@ -159,10 +166,10 @@
     panel.innerHTML = `<label class="tr-search">${icon("search")}
         <input type="search" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off">
       </label>
-      ${multi ? '<div class="tr-menu-caption"><span></span><button type="button" data-clear>Снять все</button></div>' : ""}
+      ${multi ? '<div class="tr-menu-caption"><span></span><button type="button" data-all>Выбрать все</button><button type="button" data-clear>Снять все</button></div>' : ""}
       <div class="tr-options"></div>
       ${multi ? `<div class="tr-menu-end">
-        <button type="button" data-top>Топ по частоте</button>
+        <button type="button" data-top>Топ-${Math.min(groupSize, options.length)} по частоте</button>
         <button type="button" data-apply>Применить</button>
       </div>` : ""}`;
     trigger.after(panel);
@@ -176,6 +183,7 @@
     const commit = (action) => {
       action();
       prefs.focus = null;
+      prefs.group = 0;
       state.page = 0;
       render(inputs);
       get(multi ? "[data-tr-series]" : "[data-tr-anchor]").focus({preventScroll: true});
@@ -187,18 +195,16 @@
       const oldScroll = container.scrollTop;
       container.innerHTML = matches.slice(0, shown).map(({item, i}) => {
         const selected = pending.has(item.id);
-        const disabled = multi && !selected && pending.size >= maxLines;
         const sentiment = item.sentiment === "positive" ? "Хвалят" : "Критикуют";
         const extra = !isModel ? `<small class="tr-${item.sentiment === "positive" ? "pos" : "neg"}">${sentiment}</small>` : "";
-        return `<button type="button" class="tr-option" data-index="${i}" aria-pressed="${selected}" ${disabled ? "disabled" : ""}>
+        return `<button type="button" class="tr-option" data-index="${i}" aria-pressed="${selected}">
           <span class="tr-mark">${selected ? icon("check") : ""}</span><span>${escape(item.name)}</span>${extra}</button>`;
       }).join("") || '<p class="tr-nothing">Совпадений нет</p>';
       if (shown < matches.length) container.insertAdjacentHTML("beforeend",
         `<button type="button" data-more>Ещё ${Math.min(60, matches.length - shown)}</button>`);
       container.scrollTop = oldScroll;
       if (multi) {
-        panel.querySelector(".tr-menu-caption span").textContent = pending.size === maxLines
-          ? "Все 5 линий заняты. Снимите одну" : `Выбрано ${pending.size} из ${maxLines} возможных`;
+        panel.querySelector(".tr-menu-caption span").textContent = `${int.format(pending.size)} из ${int.format(options.length)}`;
         panel.querySelector("[data-apply]").disabled = !pending.size;
       }
     }
@@ -210,7 +216,7 @@
         const id = list[Number(b.dataset.index)].id;
         if (!multi) return commit(() => { prefs.anchor = id; });
         if (pending.has(id)) pending.delete(id);
-        else if (pending.size < maxLines) pending.add(id);
+        else pending.add(id);
         fill();
         container.querySelector(`[data-index="${b.dataset.index}"]`)?.focus({preventScroll: true});
       } else if (b.hasAttribute("data-more")) {
@@ -219,10 +225,16 @@
       } else if (b.hasAttribute("data-clear")) {
         pending.clear();
         fill();
+      } else if (b.hasAttribute("data-all")) {
+        options.forEach(item => pending.add(item.id));
+        fill();
       } else if (b.hasAttribute("data-top")) {
-        commit(() => { prefs.selected = null; });
+        commit(() => { prefs.selected = options.slice(0, groupSize).map(item => item.id); });
       } else if (b.hasAttribute("data-apply") && pending.size) {
-        commit(() => { prefs.selected = Array.from(pending); });
+        commit(() => {
+          prefs.selected = pending.size === options.length ? null : Array.from(pending);
+          prefs.together = true;
+        });
       }
     });
     panel.addEventListener("keydown", event => {
@@ -322,6 +334,7 @@
     const cursor = get(".tr-cursor"), tip = get(".tr-tip");
     let pinned = null, week = null;
     function show(i) {
+      tip.classList.toggle("tr-pinned", pinned !== null);
       if (week === i) return;
       week = i;
       tip.hidden = i == null;
@@ -338,6 +351,10 @@
           <b>${p.d ? decimal.format(100 * p.n / p.d) + "%" : "—"}</b></div>`;
       });
       tip.innerHTML = `<strong>${weeks[i].full}</strong>${rows.join("")}`;
+      tip.scrollTop = 0;
+      if (tip.scrollHeight > tip.clientHeight) {
+        tip.querySelector("strong").insertAdjacentHTML("beforeend", '<small>Нажмите на график для прокрутки</small>');
+      }
       const fit = left + tip.offsetWidth + 20 < width ? left + 15 : left - tip.offsetWidth - 15;
       tip.style.left = Math.max(0, Math.min(width - tip.offsetWidth, fit)) + "px";
     }
@@ -348,6 +365,7 @@
     frame.onpointermove = e => { if (pinned === null && e.pointerType !== "touch") show(nearest(e)); };
     frame.onpointerleave = () => { if (pinned === null) show(null); };
     frame.onclick = e => {
+      if (tip.contains(e.target)) { pinned = null; show(null); return; }
       pinned = pinned === nearest(e) ? null : nearest(e);
       show(pinned);
     };
@@ -424,7 +442,7 @@
       <button type="button" data-order class="tr-sort">${icon("sort")}Сначала ${state.newest ? "новые" : "ранние"}</button>
     </div>
     <div class="tr-table-scroll" tabindex="0" role="region" aria-label="Недельные показатели">
-      <table><thead><tr><th scope="col">Неделя</th>${headers.join("")}</tr></thead>
+      <table style="--matrix:${178 + 156 * series.length}px"><thead><tr><th scope="col">Неделя</th>${headers.join("")}</tr></thead>
       <tbody>${rows.join("")}</tbody></table>
     </div>
     <div class="tr-table-foot">
@@ -445,15 +463,29 @@
     });
   }
 
-  function render({data, modelIds, tagNames, focusTag}) {
+  function render({data, modelIds, tagNames, focusTag, focusModel, reset, explicitModels, explicitTags}) {
     root = document.getElementById("trend");
     if (!root || !data) return;
     closeMenu();
     resizeObserver?.disconnect();
+    if (reset || !inputs) {
+      state.mode = modelIds.length === 1 && tagNames.length > 1 ? "tags" : "models";
+      state.models = {...settings(), together: !!explicitModels};
+      state.tags = {...settings(), together: !!explicitTags};
+      state.page = 0;
+    }
     if (focusTag && tagNames.includes(focusTag)) {
       state.mode = "models";
-      state.models = {...settings(), anchor: focusTag};
+      state.models = {...settings(), together: !!explicitModels, anchor: focusTag, focus: focusModel || null};
       state.page = 0;
+    }
+    // A retired tag must not reappear in a custom selection if its name is reused later.
+    const validTags = new Set(tagNames);
+    if (!validTags.has(state.models.anchor)) state.models.anchor = null;
+    if (!validTags.has(state.tags.focus)) state.tags.focus = null;
+    if (state.tags.selected) {
+      const kept = state.tags.selected.filter(id => validTags.has(id));
+      state.tags.selected = kept.length ? kept : null;
     }
     if (inputs?.data.start !== data.start || inputs?.data.end !== data.end) state.page = 0;
     inputs = {data, modelIds, tagNames};
@@ -462,7 +494,8 @@
       root.innerHTML = `<div class="tr-card tr-empty">${icon("graph")}Выберите хотя бы одну модель и один тег в фильтрах.</div>`;
       return;
     }
-    const {byModel, series, anchor, options} = current;
+    const {byModel, series, anchor, options, selected, offset} = current;
+    const prefs = state[state.mode];
     const share = state.metric === "share";
     const hasData = series.some(s => s.d > 0);
     const noun = byModel ? "Модели" : "Теги";
@@ -484,7 +517,7 @@
           </div>
           <div class="tr-picker">
             <button type="button" data-tr-series class="tr-select" aria-expanded="false">
-              <span>${noun}</span><b>${series.length} из ${int.format(options.length)}</b>${icon("chevron")}</button>
+              <span>${noun}</span><b>${int.format(selected.length)} из ${int.format(options.length)}</b>${icon("chevron")}</button>
           </div>
         </div>
       </div>
@@ -495,15 +528,37 @@
           <button type="button" data-tr-metric="count" aria-pressed="${!share}">Количество</button>
         </div>
       </div>
-      ${hasData ? `<div class="tr-body">
-        <div class="tr-plot" tabindex="0" role="group"
-          aria-label="${title}. Стрелки влево и вправо выбирают неделю. Все значения доступны в таблице ниже."></div>
-        <div class="tr-legend"></div>
-      </div>` : `<div class="tr-empty">${icon("graph")}Для выбранных моделей и дат нет размеченных отзывов.</div>`}
+      ${selected.length > groupSize ? `<div class="tr-groups">
+        <div class="tr-pages">
+          ${prefs.together ? `Все линии · ${int.format(selected.length)}` : `
+            <span>${series.length === 1 ? "Линия" : "Линии"} ${int.format(offset + 1)}${series.length > 1 ? "–" + int.format(offset + series.length) : ""} из ${int.format(selected.length)}</span>
+            <button type="button" data-group="-1" aria-label="Предыдущие линии" ${offset ? "" : "disabled"}>${icon("back")}</button>
+            <button type="button" data-group="1" aria-label="Следующие линии" ${offset + series.length >= selected.length ? "disabled" : ""}>${icon("next")}</button>`}
+        </div>
+        <button type="button" data-together>${prefs.together ? "По 5 линий" : "Все вместе"}</button>
+      </div>` : ""}
+      <div class="tr-body">
+        ${hasData ? `<div class="tr-plot" tabindex="0" role="group"
+          aria-label="${title}. Стрелки влево и вправо выбирают неделю. Все значения доступны в таблице ниже."></div>`
+          : `<div class="tr-empty">${icon("graph")}Нет разметки для показанных линий за этот период.</div>`}
+        <div class="tr-legend${series.length > groupSize ? " tr-many" : ""}"></div>
+      </div>
     </section>
     ${hasData ? '<section class="tr-card tr-table" aria-label="Данные по неделям"></section>' : ""}`;
     get("[data-tr-anchor]").onclick = e => showMenu(e.currentTarget, false);
     get("[data-tr-series]").onclick = e => showMenu(e.currentTarget, true);
+    root.querySelectorAll("[data-group]").forEach(btn => {
+      btn.onclick = () => {
+        prefs.group += Number(btn.dataset.group);
+        prefs.focus = null;
+        render(inputs);
+      };
+    });
+    const together = get("[data-together]");
+    if (together) together.onclick = () => {
+      prefs.together = !prefs.together;
+      render(inputs);
+    };
     root.querySelectorAll("[data-tr-mode]").forEach(btn => {
       btn.onclick = () => {
         state.mode = btn.dataset.trMode;
@@ -519,8 +574,8 @@
         get('[data-tr-metric][aria-pressed="true"]').focus({preventScroll: true});
       };
     });
+    legend();
     if (hasData) {
-      legend();
       table();
       draw();
       resizeObserver ||= new ResizeObserver(draw);

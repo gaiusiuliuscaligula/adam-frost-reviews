@@ -14,9 +14,11 @@ limit_req_zone $af_login zone=af_auth:10m rate=6r/m;
 EOF
 for port in 8443 8444; do
   if [[ $port == 8443 ]]; then
+    referrer=no-referrer
     target=8080
     cookie='_token=$cookie__token'
   else
+    referrer=same-origin
     target=5050
     cookie='pga4_session=$cookie_pga4_session'
   fi
@@ -28,7 +30,8 @@ server {
     ssl_certificate /etc/letsencrypt/live/adam-frost-ip/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/adam-frost-ip/privkey.pem;
     add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy no-referrer always;
+    proxy_hide_header Referrer-Policy;
+    add_header Referrer-Policy $referrer always;
     add_header X-Robots-Tag "noindex, nofollow" always;
     limit_req zone=af_auth burst=10 nodelay;
     limit_req_status 429;

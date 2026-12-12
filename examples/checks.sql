@@ -28,14 +28,21 @@ SELECT
     AS duplicate_visible_tags;
 
 -- 4. Карточки «Сводки». Первая строка — итоги сразу по всем моделям.
+-- Считаем по отзывам, чтобы два отрицательных тега не удвоили число жалоб.
+-- Пустой текст входит в total_reviews, а отсутствие оценки не понижает среднюю.
 WITH period AS (
   SELECT ((now() AT TIME ZONE 'Europe/Moscow')::date - interval '3 months')::date AS since,
          (now() AT TIME ZONE 'Europe/Moscow')::date AS until
 ), stats AS (
   SELECT r.model_id, count(*) AS total,
          count(*) FILTER (WHERE r.classification_complete) AS processed,
-         count(*) FILTER (WHERE cardinality(r.tag_names) > 0) AS tagged
-  FROM mart.reviews AS r CROSS JOIN period AS p
+         count(*) FILTER (WHERE cardinality(r.tag_names) > 0) AS tagged,
+         count(*) FILTER (WHERE r.tag_names && ARRAY(
+           SELECT tag_name FROM mart.tags WHERE sentiment = 'negative'
+         )) AS critical,
+         sum(src.rating) AS rating_sum, count(src.rating) AS rated
+  FROM mart.reviews AS r JOIN mart.review_source AS src USING (feedback_id)
+  CROSS JOIN period AS p
   WHERE (r.created_at AT TIME ZONE 'Europe/Moscow')::date BETWEEN p.since AND p.until
   GROUP BY r.model_id
 )
@@ -43,12 +50,17 @@ SELECT CASE WHEN grouping(m.model_id) = 1 THEN 'Все модели' ELSE m.mode
        coalesce(sum(s.total), 0) AS total_reviews,
        coalesce(sum(s.processed), 0) AS processed_reviews,
        coalesce(sum(s.tagged), 0) AS tagged_reviews,
-       round(100.0 * sum(s.tagged) / nullif(sum(s.total), 0), 1) AS coverage_pct
+       round(100.0 * sum(s.tagged) / nullif(sum(s.total), 0), 1) AS coverage_pct,
+       coalesce(sum(s.critical), 0) AS critical_reviews,
+       round(100.0 * sum(s.critical) / nullif(sum(s.tagged), 0), 1) AS critical_pct,
+       coalesce(sum(s.rated), 0) AS rated_reviews,
+       round(sum(s.rating_sum) / nullif(sum(s.rated), 0), 2) AS average_rating
 FROM mart.models AS m LEFT JOIN stats AS s USING (model_id)
 GROUP BY GROUPING SETS ((), (m.model_id, m.model_name))
 ORDER BY grouping(m.model_id) DESC, m.model_name;
 
 -- 5. Число отзывов и доля каждого тега. Знаменатель считаем до соединения с тегами.
+-- Для одного тега добавьте WHERE t.tag_name = 'Название тега' перед ORDER BY.
 WITH period AS (
   SELECT ((now() AT TIME ZONE 'Europe/Moscow')::date - interval '3 months')::date AS since,
          (now() AT TIME ZONE 'Europe/Moscow')::date AS until
@@ -70,7 +82,8 @@ LEFT JOIN hits AS h ON h.model_id = m.model_id AND h.tag_name = t.tag_name
 ORDER BY m.model_name, t.sentiment DESC, reviews_with_tag DESC, t.tag_name;
 
 -- 6. «Динамика» → «Сравнить модели». Выбираем самый частый отрицательный
--- тег за период. Если таких нет, берём первый тег в порядке интерфейса.
+-- тег за период. Если таких нет, берём самый частый тег любой тональности.
+-- При равенстве частот порядок названий в браузере и БД может отличаться.
 WITH period AS (
   SELECT ((now() AT TIME ZONE 'Europe/Moscow')::date - interval '3 months')::date AS since,
          (now() AT TIME ZONE 'Europe/Moscow')::date AS until
@@ -90,7 +103,7 @@ WITH period AS (
   FROM mart.tags AS t LEFT JOIN hits AS h USING (tag_name)
   GROUP BY t.tag_name, t.sentiment
   ORDER BY coalesce(sum(h.n) FILTER (WHERE t.sentiment = 'negative'), 0) DESC,
-           t.sentiment DESC, t.tag_name
+           coalesce(sum(h.n), 0) DESC, t.tag_name
   LIMIT 1
 ), totals AS (
   SELECT date_trunc('week', day::timestamp)::date AS monday, model_id,
@@ -119,3 +132,17 @@ FROM counts
 GROUP BY day, model_id, tag_name
 HAVING sum(counted) <> sum(displayed)
 ORDER BY day, model_id, tag_name;
+
+-- 8. Проверка разметки по тексту, плюсам и минусам, включая отзывы без тегов.
+-- Для точечной проверки добавьте WHERE r.feedback_id = 'ID отзыва' перед ORDER BY.
+-- Тексты предназначены для просмотра в личном кабинете проверяющего.
+SELECT r.feedback_id, r.nm_id, r.model_id, r.model_name,
+       r.created_at AT TIME ZONE 'Europe/Moscow' AS created_msk,
+       s.rating, s.review_text, s.pros, s.cons, r.tag_names,
+       CASE WHEN NOT r.classification_complete THEN 'В очереди'
+            WHEN cardinality(r.tag_names) > 0 THEN 'Есть теги'
+            WHEN concat(s.review_text, s.pros, s.cons) !~ '[^[:space:]]' THEN 'Без текста'
+            ELSE 'Без подходящих тегов' END AS classification
+FROM mart.reviews AS r JOIN mart.review_source AS s USING (feedback_id)
+ORDER BY r.created_at DESC NULLS LAST, r.feedback_id
+LIMIT 30;

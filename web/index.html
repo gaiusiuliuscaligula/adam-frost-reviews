@@ -41,7 +41,8 @@
       <button class="af-btn" id="model-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="box"></i><span>Все модели</span><i data-ico="down"></i></button>
       <button class="af-btn" id="tag-filter" aria-haspopup="dialog" aria-expanded="false" disabled><i data-ico="tag"></i><span>Все теги</span><i data-ico="down"></i></button>
       <button class="af-link" id="reset" hidden><i data-ico="reset"></i>Сбросить</button>
-      <div id="processing" hidden></div>
+      <div id="filter-update" role="status" hidden></div>
+      <div id="processing" role="status" hidden></div>
     </div>
     <div id="notice" role="alert" hidden></div>
     <div id="boot" aria-label="Загрузка аналитики"><div></div><div></div></div>
@@ -52,10 +53,15 @@
       <section id="catalog" class="af-panel">
         <div class="af-section">
           <h2>Сравнение моделей <span id="catalog-count"></span></h2>
-          <label class="af-search"><i data-ico="search"></i><input type="search" id="catalog-q" placeholder="Найти модель" aria-label="Поиск в таблице моделей"></label>
+          <div id="catalog-view" role="group" aria-label="Сравнение моделей">
+            <button data-view="metrics" aria-pressed="true">Показатели</button>
+            <button data-view="tags" aria-pressed="false">Теги по моделям</button>
+          </div>
+          <label class="af-search"><i data-ico="search"></i><input type="search" id="catalog-q" placeholder="Найти модель" aria-label="Поиск по моделям"></label>
         </div>
         <div id="model-table"></div>
         <div id="pages" class="af-pages"></div>
+        <div id="tag-grid" hidden></div>
       </section>
     </section>
     <section id="trend" class="page" hidden></section>

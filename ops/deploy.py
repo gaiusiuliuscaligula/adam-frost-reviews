@@ -45,7 +45,7 @@ def publish(app_only=False):
     files = sorted([*ROOT.glob("app/*.py"), *ROOT.glob("dags/*.py"), *ROOT.glob("sql/*.sql"),
                     *ROOT.glob("web/*.html"), *ROOT.glob("web/*.css"), *ROOT.glob("web/*.js"),
                     *ROOT.glob("web/*.woff2"), ROOT / "web/Inter-OFL.txt",
-                    *ROOT.glob("ops/*.sh"), *ROOT.glob("ops/*.sql"), ROOT / "ops/accounts.py", ROOT / "ops/requirements.txt"])
+                    *ROOT.glob("ops/*.sh"), *ROOT.glob("ops/*.sql"), ROOT / "ops/accounts.py", ROOT / "ops/relabel.py", ROOT / "ops/requirements.txt"])
     digest = hashlib.sha256()
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w:gz") as tar:

@@ -28,11 +28,12 @@ const nf = new Intl.NumberFormat('ru-RU');
 const num = value=>nf.format(value);
 const dec = (v,k=1)=>v.toLocaleString("ru-RU",{maximumFractionDigits:k});
 const pct = (n,d)=>d?dec(100*n/d)+"%":"—";
-const avg = m=>m.rated?(m.stars/m.rated).toFixed(2).replace(".",","):"—";
+const rating = new Intl.NumberFormat("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2});
+const avg = m=>m.rated?rating.format(m.stars/m.rated):"—";
 const norm = v=>v.trim().toLowerCase().replaceAll("ё","е");
 const overallTag = name=>/^остальн|^прочие/i.test(name);
 const state = {tab:"summary",data:null,model:null,tag:null,custom:false,page:0,size:10,sort:"total",asc:false,
-  busy:false,version:0,last:0,summary:null};
+  busy:false,version:0,last:0,summary:null,view:"metrics",modelOffset:0,filterUpdate:""};
 let modal;
 const fields = ["total","tagged","processed","stars","rated","critical"];
 const counters = ()=>({total:0,tagged:0,processed:0,stars:0,rated:0,critical:0});
@@ -44,14 +45,14 @@ function aggregate(){
   for(const m of data.models)if(selected("model",m.model_id))models.set(m.model_id,{...m,...counters(),counts:new Map()});
   for(const r of data.daily){
     const m=models.get(r.model_id);
-    if(!m)continue;
+    if(!m||r.day<data.start||r.day>data.end)continue;
     if(!byDay.has(r.day))byDay.set(r.day,counters());
     const v={total:r.total_reviews,tagged:r.tagged_reviews,processed:r.processed_reviews,stars:r.rating_sum,rated:r.rated_reviews,critical:r.critical_reviews};
     plus(m,v);plus(all,v);plus(byDay.get(r.day),v);
   }
   for(const r of data.tag_daily){
     const m=models.get(r.model_id);
-    if(!m||!selected("tag",r.tag_name))continue;
+    if(!m||!selected("tag",r.tag_name)||r.day<data.start||r.day>data.end)continue;
     for(const item of [all,m])item.counts.set(r.tag_name,(item.counts.get(r.tag_name)||0)+r.tag_count);
   }
   return {all,models,tags,byDay};
@@ -100,9 +101,6 @@ function metrics(){
   $("metrics").innerHTML=items.map(([icon,title,value,sub,get,color],i)=>`<article class="af-panel af-kpi" style="--k:${color}">
     <div class="af-label"><span>${ico(icon)}</span>${title}</div><div class="af-value"><strong>${value}</strong>${spark(groups.map(get),i)}</div>
     <div class="af-note">${sub}</div></article>`).join("");
-  const waiting=m.total-m.processed;
-  $("processing").hidden=!waiting;
-  $("processing").textContent=`В очереди на разметку · ${num(waiting)}`;
   // Prefer actionable tags and require a meaningful denominator for the comparison.
   const issues=ranked(m,"negative").filter(t=>!overallTag(t.tag_name)&&t.n>0);
   const focus=issues[0], tip=$("spotlight");
@@ -113,16 +111,15 @@ function metrics(){
   if(hit){
     const hits=hit.counts.get(focus.tag_name);
     const compare=models.size>1&&hits/hit.tagged>focus.n/m.tagged+0.005;
-    tip.innerHTML=`<span class="af-target">${ico("focus")}</span><div><strong>${compare?esc(hit.model_name):"Частая жалоба"}</strong> · «${esc(focus.tag_name)}» ${compare?`в ${num(hits)} из ${num(hit.tagged)} размеченных отзывов <b>(${pct(hits,hit.tagged)})</b>. По всей выборке ${pct(focus.n,m.tagged)}.`:`в ${num(focus.n)} из ${num(m.tagged)} размеченных отзывов <b>(${pct(focus.n,m.tagged)})</b>.`}</div><button class="af-link" data-plot="${esc(focus.tag_name)}">Динамика ${ico("right")}</button>`;
+    tip.innerHTML=`<span class="af-target">${ico("focus")}</span><div><strong>${compare?esc(hit.model_name):"Частая жалоба"}</strong> · «${esc(focus.tag_name)}» ${compare?`в ${num(hits)} из ${num(hit.tagged)} размеченных отзывов <b>(${pct(hits,hit.tagged)})</b>. По всей выборке ${pct(focus.n,m.tagged)}.`:`в ${num(focus.n)} из ${num(m.tagged)} размеченных отзывов <b>(${pct(focus.n,m.tagged)})</b>.`}</div><button class="af-link" data-plot="${esc(focus.tag_name)}" data-focus-model="${compare?esc(hit.model_id):""}">Динамика ${ico("right")}</button>`;
   }
 }
 function panel(base,sentiment,limit=5){
   const neg=sentiment==="negative", list=ranked(base,sentiment);
-  const max=Math.max(1,...base.counts.values());
   const visible=limit?list.filter(t=>t.n>0).slice(0,limit):list;
   const title=neg?"За что критикуют":"За что хвалят";
-  const bars=visible.map(t=>`<button class="af-bar" data-plot="${esc(t.tag_name)}" title="${esc(t.description||t.tag_name)} · Показать динамику">
-    <span class="af-bar-label">${esc(t.tag_name)}</span><span class="af-bar-rail"><span style="width:${100*t.n/max}%"></span></span><span class="af-bar-count">${num(t.n)}</span><b>${pct(t.n,base.tagged)}</b></button>`).join("");
+  const bars=visible.map(t=>`<button class="af-bar" data-plot="${esc(t.tag_name)}" data-focus-model="${esc(base.model_id||"")}" title="${esc(t.description||t.tag_name)} · Показать динамику">
+    <span class="af-bar-label">${esc(t.tag_name)}</span><span class="af-bar-rail"><span style="width:${base.tagged?100*t.n/base.tagged:0}%"></span></span><span class="af-bar-count">${num(t.n)}</span><b>${pct(t.n,base.tagged)}</b></button>`).join("");
   return `<article class="af-panel af-rank ${sentiment}"><div class="af-section"><h2><span class="af-thumb">${ico("up")}</span>${title}</h2>
     ${limit&&list.length?`<button class="af-link" data-show="${sentiment}">Все теги · ${list.length} ${ico("right")}</button>`:""}</div>
     ${bars?`<div class="af-rank-hint">Отзывы с тегом и доля среди размеченных</div><div class="af-bars">${bars}</div>`:`<p class="af-empty">${list.length?"Нет отзывов с этими тегами":"Нет выбранных тегов этой группы"}</p>`}
@@ -130,6 +127,42 @@ function panel(base,sentiment,limit=5){
 }
 
 const cols=[["model_name","Модель"],["total","Все отзывы"],["tagged","С тегами"],["coverage","Охват"],["score","Оценка"],["crit","С критикой"]];
+const gridSize=()=>window.innerWidth<700?1:window.innerWidth<1060?2:3;
+function groupedBars(filtered){
+  const target=$("tag-grid");
+  if(!filtered.length||!state.summary.tags.length){
+    target.innerHTML=`<p class="af-empty">${filtered.length?"Выберите теги в фильтре":$("catalog-q").value?"Модели не найдены":"Выберите модели в фильтре"}</p>`;
+    return;
+  }
+  const size=gridSize(),len=filtered.length;
+  const start=state.modelOffset=Math.floor(Math.min(len-1,Math.max(0,state.modelOffset))/size)*size;
+  const models=filtered.slice(start,start+size);
+  const pager=len>size?`<div class="af-grid-pager">
+    <button class="af-icon-btn" data-offset="-1" aria-label="Предыдущие модели" ${start?"":"disabled"}>${ico("left")}</button>
+    <span>${num(start+1)}${models.length>1?"–"+num(start+models.length):""} из ${num(len)}</span>
+    <button class="af-icon-btn" data-offset="1" aria-label="Следующие модели" ${start+size>=len?"disabled":""}>${ico("right")}</button>
+  </div>`:"";
+  const heads=models.map(m=>`<th scope="col"><button data-model="${esc(m.model_id)}">${esc(m.model_name)} ${ico("right")}</button>
+    <small>Размечено ${num(m.tagged)} из ${num(m.total)} · ${pct(m.tagged,m.total)}</small></th>`).join("");
+  const sections=["negative","positive"].map(sentiment=>{
+    const rows=ranked(state.summary.all,sentiment).map(t=>{
+      const cells=models.map(m=>{
+        const n=m.counts.get(t.tag_name)||0,share=pct(n,m.tagged);
+        const label=`${m.model_name} · ${t.tag_name} · ${num(n)} из ${num(m.tagged)} (${share}) · Показать динамику`;
+        return `<td><button aria-label="${esc(label)}" title="${esc(label)}" data-plot="${esc(t.tag_name)}" data-focus-model="${esc(m.model_id)}">
+          <span class="af-bar-rail"><span style="width:${m.tagged?100*n/m.tagged:0}%"></span></span>
+          <span class="af-bar-count">${num(n)}</span><b>${share}</b></button></td>`;
+      }).join("");
+      return `<tr><th scope="row">${esc(t.tag_name)}</th>${cells}</tr>`;
+    }).join("");
+    return rows?`<tbody class="${sentiment}"><tr><th scope="rowgroup" colspan="${models.length+1}">${sentiment==="negative"?"За что критикуют":"За что хвалят"}</th></tr>${rows}</tbody>`:"";
+  }).join("");
+  const scroll=target.querySelector(".af-grid-scroll")?.scrollTop||0;
+  target.innerHTML=`<div class="af-grid-hint"><span>Число отзывов с тегом и доля среди всех размеченных отзывов модели</span>${pager}</div>
+    <div class="af-grid-scroll" role="region" aria-label="Теги по моделям" tabindex="0">
+      <table><thead><tr><th scope="col">Тег</th>${heads}</tr></thead>${sections}</table></div>`;
+  target.querySelector(".af-grid-scroll").scrollTop=scroll;
+}
 function table(){
   const {models}=state.summary, query=norm($("catalog-q").value);
   const filtered=[...models.values()].filter(m=>norm(m.model_name+" "+m.model_id).includes(query));
@@ -140,6 +173,11 @@ function table(){
   state.page=Math.min(state.page,Math.max(0,pages-1));
   const ix=state.page*state.size;
   $("catalog-count").textContent=len;
+  const grouped=state.view==="tags";
+  $("model-table").hidden=$("pages").hidden=grouped;
+  $("tag-grid").hidden=!grouped;
+  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(state.view===b.dataset.view)));
+  if(grouped)return groupedBars(filtered);
   const head=cols.map(([k,label])=>`<th aria-sort="${state.sort===k?(state.asc?"ascending":"descending"):"none"}"><button data-sort="${k}">${label} ${state.sort===k?(state.asc?"↑":"↓"):ico("sort")}</button></th>`).join("");
   const rows=filtered.slice(ix,ix+state.size).map(m=>{
     const issue=specific(m,"negative");
@@ -159,27 +197,38 @@ function table(){
 }
 function detail(modelId,sentiment){
   const base=modelId?state.summary.models.get(modelId):state.summary.all;
-  if(!base)return;
   const box=$("details");
+  if(!base){box.close();return}
+  const scroll=box.open?box.scrollTop:0;
+  state.detail={modelId,sentiment};
   box.classList.toggle("single",!!sentiment);
   box.innerHTML=`<div class="af-dhead"><div><h2 id="details-title">${esc(base.model_name||"Выбранные модели")}</h2>
     <p>Всего ${num(base.total)} · Размечено ${num(base.tagged)} · Охват ${pct(base.tagged,base.total)}</p></div>
     <button data-close class="af-icon-btn" aria-label="Закрыть">${ico("close")}</button></div>
     <div class="af-leaders">${(sentiment?[sentiment]:["negative","positive"]).map(s=>panel(base,s,0)).join("")}</div>`;
   if(!box.open)box.showModal();
-  box.scrollTop=0;
+  box.scrollTop=scroll;
 }
 function draw(){
   if(!state.data)return;
   const {all,models,tags}=state.summary;
+  const waiting=all.total-all.processed;
+  $("processing").hidden=!waiting;
+  $("processing").textContent=waiting?`Разметка не завершена. Осталось обработать ${num(waiting)} из ${num(all.total)}. Данные по тегам, охвату и критике пока неполные. Отчёт обновляется каждые 10 минут.`:"";
+  $("filter-update").hidden=!state.filterUpdate;
+  $("filter-update").textContent=state.filterUpdate;
   $("download-summary").disabled=!models.size||!tags.length||state.busy;
   if(state.tab==="summary"){
     metrics();
     $("leaders").innerHTML=all.total?["negative","positive"].map(s=>panel(all,s)).join(""):`<p class="af-empty af-panel">${models.size?"За этот период отзывов нет. Выберите другой диапазон.":"Список моделей пуст. Выберите хотя бы одну модель."}</p>`;
     table();
+    if($("details").open&&state.detail)detail(state.detail.modelId,state.detail.sentiment);
   }else if(state.tab==="trend"){
-    window.TrendUI.render({data:state.data,modelIds:[...models.keys()],tagNames:tags.map(t=>t.tag_name),focusTag:state.focusTag});
-    state.focusTag=null;
+    window.TrendUI.render({data:state.data,modelIds:[...models.keys()],tagNames:tags.map(t=>t.tag_name),
+      focusTag:state.focusTag,focusModel:state.focusModel,reset:state.resetTrend,
+      explicitModels:state.model!==null,explicitTags:state.tag!==null});
+    state.focusTag=state.focusModel=null;
+    state.resetTrend=false;
   }else{
     window.ReplyUI.open({models:state.data.models,canEdit:state.data.can_edit});
   }
@@ -202,7 +251,12 @@ function fromUrl(){
   return ["trend","reply"].includes(location.hash.slice(1))?location.hash.slice(1):"summary";
 }
 window.addEventListener("popstate",()=>openTab(fromUrl()));
-$("catalog-q").oninput=()=>{state.page=0;table()};
+$("catalog-q").oninput=()=>{state.modelOffset=state.page=0;table()};
+let columns=gridSize();
+window.addEventListener("resize",()=>{
+  if(columns!==gridSize()&&state.view==="tags"&&state.tab==="summary"&&state.summary)table();
+  columns=gridSize();
+});
 $("pages").onchange=e=>{state.size=+e.target.value;state.page=0;table()};
 document.addEventListener("click",e=>{
   const target=e.target.closest("button,tr[data-model]");
@@ -213,7 +267,9 @@ document.addEventListener("click",e=>{
   if(!target||target.disabled||target.closest("#trend,#reply"))return;
   const a=target.dataset;
   if(a.tab)jump(a.tab);
-  if(a.plot){$("details").close();state.focusTag=a.plot;jump("trend")}
+  if(a.plot){$("details").close();state.focusTag=a.plot;state.focusModel=a.focusModel;jump("trend")}
+  if(a.view){state.view=a.view;table()}
+  if(a.offset){state.modelOffset+=+a.offset*gridSize();table()}
   if(a.show)detail(null,a.show);
   if(a.model)detail(a.model);
   if("close" in a&&target.closest("#details"))$("details").close();
@@ -250,9 +306,22 @@ function showFresh(){
   $("fresh").title=time?"Проверка источников каждые 10 минут. Последняя проверка — "+new Date(time).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК":"Идёт загрузка";
 }
 function redraw(){
+  state.filterUpdate="";
+  state.modelOffset=0;
+  state.resetTrend=true;
   state.summary=aggregate();
   modal.update();
   draw();
+}
+function reconcileTags(tags){
+  // An intentionally empty selection is different from a set of tags that was retired.
+  if(!state.tag?.size)return;
+  const names=new Set(tags.map(t=>t.tag_name));
+  const kept=new Set([...state.tag].filter(name=>names.has(name)));
+  if(kept.size===state.tag.size)return;
+  state.tag=kept.size?kept:null;
+  state.filterUpdate=kept.size?"Справочник изменился. В фильтре остались только действующие выбранные теги.":
+    "Выбранных тегов больше нет в справочнике. Фильтр переключён на все теги.";
 }
 async function load(period,reset=false){
   const id=++state.version;
@@ -269,8 +338,9 @@ async function load(period,reset=false){
     const data=await resp.json();
     if(id!==state.version)return;
     previous={state:{...state},query:$("catalog-q").value};
-    if(reset){state.model=null;state.tag=null;$("catalog-q").value=""}
-    if(state.data&&(state.data.start!==data.start||state.data.end!==data.end||reset))state.page=0;
+    if(reset){state.model=null;state.tag=null;state.filterUpdate="";state.resetTrend=true;$("catalog-q").value=""}
+    else reconcileTags(data.tags);
+    if(state.data&&(state.data.start!==data.start||state.data.end!==data.end||reset))state.modelOffset=state.page=0;
     state.data=data;state.custom=!!period;state.last=Date.now();state.busy=false;
     state.summary=aggregate();
     openTab(state.tab);
