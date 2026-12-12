@@ -515,6 +515,7 @@
         `<div class="rpl-field"><h3>${name}</h3><p>${escape(row[key])}</p></div>`).join("");
     const warning = row.stale ? "Покупатель изменил отзыв. Сверьте ответ с новым текстом." :
       row.settings_changed ? "Этот черновик создан до изменения настроек ИИ." :
+      row.from_template ? "Заготовка по шаблону. Проверьте и дополните её перед отправкой." :
       row.needs_review ? "Перед отправкой проверьте ответ вручную." : "";
     const media = attachments(row);
     const source = `

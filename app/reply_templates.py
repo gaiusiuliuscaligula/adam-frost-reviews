@@ -85,6 +85,27 @@ class ReplyGuide:
         return None
 
 
+def starter_phrases(row, guide):
+    """A last resort for a new, empty editor. These always need human review."""
+    text = " ".join(row.get(k) or "" for k in ("review_text", "pros", "cons")).strip()
+    if guide.photo and guide.packaging:
+        yield "Жаль, что вживую вещь выглядит иначе. Простите за открытую упаковку."
+        return
+    if not text:
+        yield "Спасибо, что нашли время поставить оценку."
+    elif guide.needs_review or row.get("cons") or row.get("rating") != 5:
+        yield "Спасибо, что рассказали нам о покупке."
+    else:
+        if row.get("has_photo") and row.get("has_video"):
+            yield "Спасибо за фото и видео! С ними другим покупателям проще определиться с выбором."
+        if len(text.split()) >= 20:
+            yield "Спасибо за подробный рассказ! Такие детали особенно полезны тем, кто ещё выбирает."
+        if re.search(r"(?<!не )\b(?:рекомендую|советую)\b", text, re.I):
+            yield "Спасибо за рекомендацию! Хороших вам зимних прогулок."
+    yield "Благодарим за отзыв и за ваше время."
+    yield "Спасибо, что написали нам."
+
+
 def guide_for(review, rating):
     text = "\n".join(" ".join(part.split()) for part in review.values()).strip().lower().replace("ё", "е")
     # A negated fault is often praise ("не продувает"). Preserve the original inputs for the model.

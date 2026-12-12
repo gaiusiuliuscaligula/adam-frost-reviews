@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.ai import DraftConflict, InvalidModelOutput, generate_reply, write_draft
-from app.reply_examples import list_examples, select_examples, set_example, style_excerpt
+from app.reply_examples import copies_example, list_examples, select_examples, set_example, style_excerpt
 from app.reply_settings import ReplyOptions
 
 
@@ -123,7 +123,8 @@ class ReplyExamplesTest(unittest.TestCase):
         call.side_effect = [{"reply": answer, "needs_review": False} for answer in (self.sample, good)]
         body, _ = generate_reply(self.row, settings, examples=[self.sample])
         self.assertEqual(body, good + "\nКоманда Adam Frost")
-        rules, payload = call.call_args.args
+        rules, payload = call.call_args_list[0].args
+        self.assertNotIn("style_examples", call.call_args_list[1].args[1])
         self.assertNotIn(self.sample, rules)
         self.assertEqual(payload["style_examples"], [self.sample])
         self.assertNotIn("На прогулке было тепло", str(payload))
@@ -131,6 +132,13 @@ class ReplyExamplesTest(unittest.TestCase):
         call.return_value = {"reply": self.sample, "needs_review": False}
         with self.assertRaises(InvalidModelOutput):
             generate_reply(self.row, settings, examples=[self.sample])
+
+    def test_common_opening_is_not_a_copy(self):
+        examples = ["Спасибо за такой подробный рассказ! Благодарим за внимание к деталям."]
+        self.assertFalse(copies_example("Спасибо за такой тёплый отклик! Уютных зимних прогулок.", examples))
+        self.assertTrue(copies_example(examples[0].lower(), examples))
+        self.assertTrue(copies_example(examples[0] + " Носите с удовольствием!", examples))
+        self.assertTrue(copies_example("Спасибо за отзыв!", ["Спасибо за отзыв."]))
 
     @patch.dict("os.environ", AGENT_DATABASE_URL="test-only")
     @patch("app.ai.completion")

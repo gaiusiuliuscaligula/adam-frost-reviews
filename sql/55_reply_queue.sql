@@ -19,7 +19,8 @@ SELECT r.feedback_id, r.nm_id, r.model_id, r.model_name, r.product_name,
        d.body, d.needs_review, coalesce(d.revision, 0) AS revision, d.updated_at,
        NOT r.has_answer AND coalesce(d.input_hash <> r.input_hash, false) AS stale,
        NOT r.has_answer AND coalesce(d.model <> 'editor' AND
-           d.settings_revision IS DISTINCT FROM s.revision, false) AS settings_changed
+           d.settings_revision IS DISTINCT FROM s.revision, false) AS settings_changed,
+       coalesce(d.model = 'template', false) AS from_template
 FROM mart.reply_inputs r
 JOIN raw.wb_reviews w USING (feedback_id)
 LEFT JOIN ai.reply_drafts d USING (feedback_id)

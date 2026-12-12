@@ -1,6 +1,7 @@
 """Owner-curated and published style examples. No training job or external storage."""
 
 import re
+from difflib import SequenceMatcher
 
 from app.reply_settings import CLICHES, FOLLOW_UP, UNSUPPORTED, echoes_review
 from app.reply_templates import guide_for
@@ -158,4 +159,17 @@ def select_examples(db, row, settings):
 
 
 def copies_example(body, examples):
-    return bool(examples) and echoes_review(body, dict(enumerate(examples)))
+    # A polite opening often overlaps with an example. Compare whole replies
+    # separately from the stricter verbatim check against the buyer's words.
+    def words(text):
+        return re.findall(r"[а-яa-z0-9]+", text.casefold().replace("ё", "е"))
+
+    candidate = words(body)
+    for example in examples:
+        original = words(example)
+        if not original:
+            continue
+        match = SequenceMatcher(None, candidate, original, autojunk=False)
+        if candidate == original or match.ratio() >= 0.85 or match.find_longest_match().size >= 6:
+            return True
+    return False

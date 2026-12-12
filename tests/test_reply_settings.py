@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from app.ai import InvalidModelOutput, ModelUnavailable, generate_reply
+from app.ai import InvalidModelOutput, ModelUnavailable, draft_for, generate_reply
 from app.reply_settings import ReplyOptions, SettingsRequest
 from app.reply_templates import guide_for
 
@@ -21,6 +21,39 @@ class ReplySettingsTest(unittest.TestCase):
                      dict(signature="а" * 61), dict(prompt="а" * 6001), dict(api_key="unexpected")):
             with self.subTest(case=next(iter(case))), self.assertRaises(ValidationError):
                 SettingsRequest(revision=0, **case)
+
+    @patch("app.ai.completion")
+    def test_praise_with_media(self, call):
+        row = self.row | dict(has_photo=True, has_video=True,
+                              review_text="Подробно расскажу про посадку. Особенно оценила манжеты и удобные карманы.")
+        call.return_value = {"reply": "Спасибо за такие тёплые слова!! Уютных прогулок!", "needs_review": False}
+        body, flag = generate_reply(row, self.settings, examples=["Спасибо за такие подробности. Вы помогли нам!"])
+        self.assertEqual((body, flag), ("Спасибо за такие тёплые слова! Уютных прогулок.", False))
+        self.assertEqual(call.call_count, 1)
+        self.assertTrue(call.call_args.args[1]["has_video"])
+        self.assertTrue(call.call_args.args[1]["has_photo"])
+
+    @patch("app.ai.completion")
+    def test_safe_style_issue_is_manual_only(self, call):
+        safe = "Рады, что вам было тепло на прогулке! Спасибо за добрые слова."
+        call.side_effect = [{"reply": safe, "needs_review": False},
+                            {"reply": "Напишите нам в чат.", "needs_review": False}]
+        self.assertEqual(generate_reply(self.row, self.settings), (safe, True))
+        self.assertEqual(call.call_count, 2)
+
+    @patch("app.ai.completion")
+    def test_template_never_overwrites_or_auto_sends(self, call):
+        call.return_value = {"reply": "Что понравилось? Уточните, пожалуйста.", "needs_review": False}
+        row = self.row | dict(has_photo=True, has_video=True)
+        text, flag, author = draft_for(row, self.settings, None, [])
+        self.assertEqual((flag, author), (True, "template"))
+        self.assertIn("фото и видео", text)
+        self.assertNotIn("?", text)
+        with self.assertRaises(InvalidModelOutput):
+            draft_for(row, self.settings, "Мой предыдущий ответ", [])
+        call.side_effect = ModelUnavailable("offline")
+        with self.assertRaisesRegex(ModelUnavailable, "offline"):
+            draft_for(row, self.settings, None, [])
 
     @patch("app.ai.completion")
     def test_clothing_prompt_and_signature(self, call):

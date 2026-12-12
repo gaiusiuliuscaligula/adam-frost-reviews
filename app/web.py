@@ -367,7 +367,7 @@ def replies(request: Request, offset: int = Query(0, ge=0, le=2147483647),
                r.review_text,r.pros,r.cons,r.input_hash,r.body,r.needs_review,
                r.revision,r.updated_at,r.stale,r.settings_changed,
                r.has_answer,r.answer_text,r.answer_state,r.draft_matches,r.has_photo,r.has_video,
-               e.source AS example_source
+               e.source AS example_source, r.from_template
         FROM (SELECT count(*) AS n FROM hits) totals
         LEFT JOIN page ON true
         LEFT JOIN mart.reply_queue r USING (feedback_id)
